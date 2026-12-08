@@ -7,7 +7,7 @@
 | # | Phần | File | Trạng thái |
 |---|---|---|---|
 | 01 | Nền tảng & các vấn đề chung khi giải bài toán swarm | — | **Chưa có.** Phiên nghiên cứu bị bộ lọc an toàn của model dừng giữa chừng |
-| 02 | Quốc phòng & an ninh: công nghệ, chương trình, chống bầy, pháp lý | — | **Chưa có.** Bị dừng như phần 01 |
+| 02 | Quốc phòng & an ninh: công nghệ, chương trình, chống bầy, pháp lý | [02-quoc-phong-va-an-ninh.md](02-quoc-phong-va-an-ninh.md) | Xong |
 | 03 | Binh pháp Đông–Tây & câu hỏi "logic của người có áp dụng cho máy?" | — | **Chưa có.** Bị dừng như phần 01 |
 | 04 | Logistics & kho vận; Drone light show | [04-logistics-va-drone-light-show.md](04-logistics-va-drone-light-show.md) | Xong |
 | 05 | Nông nghiệp chính xác; Phòng chữa cháy rừng | [05-nong-nghiep-va-chay-rung.md](05-nong-nghiep-va-chay-rung.md) | Xong |
@@ -17,6 +17,16 @@
 - **L1:** 1 người điều khiển N máy, kế hoạch lập tập trung. Đây là mức phổ biến nhất ngoài thương mại.
 - **L2:** đội dị chủng có bộ lập kế hoạch hoặc C2 trung tâm, mỗi máy tự trị ở mức cục bộ.
 - **L3:** swarm phi tập trung, hành vi nổi lên (emergent). Mức này chủ yếu vẫn ở nghiên cứu, mô phỏng và thử nghiệm nhỏ.
+
+## Quốc phòng & an ninh (file 02) — tóm tắt nhanh
+
+| Lớp | Kiến trúc thực | Ví dụ công khai | Mức |
+|---|---|---|---|
+| Loạt có kịch bản | Đường bay lập sẵn hoặc cập nhật thưa; các máy không thương lượng với nhau | Shahed/Geran; một phần UAV cỡ nhỏ đánh căn cứ | Dưới L1 đến L1 |
+| MUM-T / loyal wingman | Người ra vài lệnh mức nhiệm vụ; máy tự bay đoạn còn lại | CCA, MQ-28, cặp M-346 và Kızılelma | L2 |
+| Vi swarm phân tán | Mỗi máy nói chuyện với máy khác, không có trưởng nhóm, trên demo ngắn | Perdix 2016 | Gần L3 trong demo |
+
+Kết luận chính: chương trình mua sắm đang chạy (Replicator, CCA) ở **L1–L2**; demo L3 sớm nhất được công bố rộng rãi là Perdix (103 máy, 10/2016) nhưng chỉ ~20 phút và là trinh sát. "Chống bầy" trong nguồn mở hiện là chống **bão hòa nhiều UAV rẻ**, chưa phải chống L3 đã kiểm chứng. Pháp lý chưa có hiệp ước cấm vũ khí tự động: ICRC (2021) khuyến nghị ba lớp, DoDD 3000.09 (2023) không cấm. Việt Nam mới có mốc dân sự: Nghị định 288/2025/NĐ-CP.
 
 ## So sánh nhanh 4 lĩnh vực dân sự đã khảo sát
 
@@ -38,8 +48,7 @@
 
 ## Phần còn thiếu so với yêu cầu ban đầu
 
-- Các vấn đề chung khi giải bài toán swarm control: scalability, communication, localization, kiểm chứng hành vi nổi lên, sim-to-real, tương tác người–bầy, các survey, hội thảo và video.
-- Các vấn đề đặc thù của Defense & Military.
-- Binh pháp Đông–Tây và phân tích "bản năng sinh tồn: người vs máy".
+- Các vấn đề chung khi giải bài toán swarm control: scalability, communication, localization, kiểm chứng hành vi nổi lên, sim-to-real, tương tác người–bầy, các survey, hội thảo và video (phần 01).
+- Binh pháp Đông–Tây và phân tích "bản năng sinh tồn: người vs máy" (phần 03).
 
-Ba phần này cần chạy lại ở một phiên khác hoặc với model khác. File 04 và 05 đã có sẵn một phần bài học cho quốc phòng, xem các mục "Bài học cho quốc phòng".
+Hai phần này cần chạy lại ở một phiên khác hoặc với model khác. Phần 02 (quốc phòng & an ninh) đã xong; file 04 và 05 đã có sẵn một phần bài học cho quốc phòng, xem các mục "Bài học cho quốc phòng".
