@@ -6,7 +6,7 @@ import type { DroneStore } from '../sim/store';
 import { mountDroneCard } from './droneCard';
 import { mountDroneList, mountZoneList } from './droneList';
 
-export function mountPanel(root: HTMLElement, store: DroneStore) {
+export function mountPanel(root: HTMLElement, store: DroneStore, deps: { coverPct(id: string): number | null }) {
   root.innerHTML = '';
   const card = el('section');
   mountDroneCard(card, store);
@@ -15,7 +15,7 @@ export function mountPanel(root: HTMLElement, store: DroneStore) {
   const zh = el('h3', '', 'KHU VỰC GIÁM SÁT');
   const zl = el('div');
   zs.append(zh, zl);
-  mountZoneList(zl, store);
+  mountZoneList(zl, store, deps.coverPct);
 
   const ls = el('section', 'box grow');
   const lh = el('h3');

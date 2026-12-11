@@ -11,29 +11,38 @@ import { batteryHex } from './fmt';
 export const matches = (d: Drone) =>
   (!state.zoneFilter || d.zoneId === state.zoneFilter) && (!state.statusFilter || d.status === state.statusFilter);
 
-export function mountZoneList(root: HTMLElement, store: DroneStore) {
+export function mountZoneList(root: HTMLElement, store: DroneStore, coverPct: (id: string) => number | null) {
   root.className = 'zones';
   const rows = ZONES.map((z) => {
     const r = el('button', 'zrow');
     r.style.setProperty('--c', z.color);
     const n = el('b');
+    n.title = 'Đang bay / tổng';
+    const cov = el('span', 'cov');
+    cov.title = 'Độ phủ cảm biến 15 phút gần nhất';
+    const covBar = el('i');
+    cov.append(covBar, el('small'));
     const name = el('div', 'zname');
     name.append(el('span', '', z.name), el('small', '', z.task));
-    r.append(el('i'), name, n);
+    r.append(el('i'), name, cov, n);
     r.onclick = () => ui.zone(state.zoneFilter === z.id ? null : z.id);
     root.append(r);
-    return { z, r, n };
+    return { z, r, n, covBar, covTxt: cov.querySelector('small')! };
   });
   const render = () => {
-    for (const { z, r, n } of rows) {
+    for (const { z, r, n, covBar, covTxt } of rows) {
       const ds = store.list().filter((d) => d.zoneId === z.id);
       n.textContent = `${ds.filter((d) => d.status === 'airborne').length}/${ds.length}`;
+      const p = coverPct(z.id);
+      covBar.style.width = `${p ?? 0}%`;
+      covTxt.textContent = p === null ? 'PHỦ …' : `PHỦ ${Math.round(p)}%`;
       r.classList.toggle('on', state.zoneFilter === z.id);
       r.classList.toggle('off', !!state.zoneFilter && state.zoneFilter !== z.id);
     }
   };
   bus.on('update', render);
   bus.on('zone', render);
+  bus.on('coverage', render);
   render();
 }
 

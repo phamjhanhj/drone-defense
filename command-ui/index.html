@@ -4,12 +4,33 @@
     <meta charset="utf-8" />
     <title>Swarm Command</title>
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <!-- CSS màn hình loading đặt inline: hiện ngay, trước khi bundle (Cesium ~4 MB) tải xong -->
+    <style>
+      html, body { margin: 0; background: #000; }
+      #load { position: fixed; inset: 0; z-index: 100; background: #03070b; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        font: 600 12px ui-monospace, 'JetBrains Mono', monospace; letter-spacing: .3em; color: #5fd4ff; transition: opacity .7s; }
+      #load b { font: 700 54px 'Rajdhani', sans-serif; letter-spacing: .45em; padding-left: .45em; color: #e8f6ff; text-shadow: 0 0 30px rgba(95,212,255,.35); }
+      #load small { font-size: 11px; letter-spacing: .6em; padding-left: .6em; color: #6f8796; margin: 6px 0 26px; }
+      #load #load-msg { padding-left: .3em; min-height: 1.4em; }
+      #load .load-bar { width: 360px; height: 3px; background: #10202b; margin-top: 14px; overflow: hidden; }
+      #load .load-bar i { display: block; height: 100%; width: 0; background: #5fd4ff; box-shadow: 0 0 10px #5fd4ff; transition: width .3s; }
+      #load.done { opacity: 0; pointer-events: none; }
+      #load.fail #load-msg { color: #ff4b4b; }
+    </style>
   </head>
   <body>
+    <div id="load">
+      <b>SWARM</b>
+      <small>COMMAND</small>
+      <span id="load-msg">KHỞI TẠO</span>
+      <div class="load-bar"><i id="load-bar"></i></div>
+    </div>
     <div id="cz"></div>
     <div id="hud">
       <div id="topbar"></div>
+      <div id="layers"></div>
       <aside id="panel"></aside>
+      <div id="timeline"></div>
     </div>
     <div id="vig"></div>
     <div id="scan"></div>

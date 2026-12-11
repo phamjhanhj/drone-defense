@@ -36,6 +36,8 @@ export interface Zone {
   task: string;
   /** vị trí căn cứ (drone RTB về đây) */
   base: { lat: number; lon: number };
+  /** bán kính liên lạc của căn cứ (m) — vòm phạm vi sóng; ra ngoài → mất liên kết */
+  radioRangeM: number;
 }
 
 /** Nguồn telemetry. Giả lập (`DroneSim`) hôm nay; adapter WebSocket/MAVLink sau này dùng cùng interface. */

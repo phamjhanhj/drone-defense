@@ -10,7 +10,7 @@ import { fmtUtc } from './fmt';
 
 const ORDER: DroneStatus[] = ['airborne', 'rtb', 'standby', 'lost'];
 
-export function mountTopBar(root: HTMLElement, store: DroneStore, onHome: () => void) {
+export function mountTopBar(root: HTMLElement, store: DroneStore, nav: { home: () => void; theater: () => void }) {
   root.innerHTML = '';
   const brand = el('div', 'brand');
   brand.append(el('b', '', 'SWARM'), el('span', '', 'COMMAND'));
@@ -39,8 +39,8 @@ export function mountTopBar(root: HTMLElement, store: DroneStore, onHome: () => 
   const zt = el('button', 'tile');
   const ztN = el('b', '', String(ZONES.length));
   zt.append(el('label', '', 'KHU VỰC GIÁM SÁT'), ztN);
-  zt.title = 'Về toàn cảnh địa cầu';
-  zt.onclick = () => { ui.zone(null); onHome(); };
+  zt.title = 'Toàn cảnh Ukraine';
+  zt.onclick = () => { ui.zone(null); ui.follow(null); nav.theater(); };
   root.append(zt);
 
   const al = el('button', 'tile alerts');
@@ -52,10 +52,17 @@ export function mountTopBar(root: HTMLElement, store: DroneStore, onHome: () => 
   const clock = el('div', 'clock');
   root.append(clock);
 
-  const home = el('button', 'icon-btn', '⌂');
+  const views = el('div', 'views');
+  const ua = el('button', 'icon-btn wide', 'UA');
+  ua.title = 'Toàn cảnh Ukraine';
+  ua.onclick = zt.onclick;
+  const home = el('button', 'icon-btn', '◍');
   home.title = 'Toàn cảnh địa cầu';
-  home.onclick = () => { ui.zone(null); ui.follow(null); onHome(); };
-  root.append(home);
+  home.onclick = () => { ui.zone(null); ui.follow(null); nav.home(); };
+  const layersBtn = el('button', 'icon-btn wide', 'LỚP');
+  layersBtn.title = 'Lớp bản đồ, nền, địa hình';
+  views.append(ua, home, layersBtn);
+  root.append(views);
 
   let firstAlert: string | null = null;
   al.onclick = () => { if (firstAlert) { ui.select(firstAlert); bus.emit('zoom', firstAlert); } };
@@ -76,10 +83,18 @@ export function mountTopBar(root: HTMLElement, store: DroneStore, onHome: () => 
     al.classList.toggle('crit', alerts.some((a) => a.level === 'crit'));
     firstAlert = alerts[0]?.id ?? null;
     alTxt.textContent = alerts[0] ? `${store.get(alerts[0].id)?.callsign} · ${alerts[0].text}` : 'không có';
-    clock.textContent = `UTC ${fmtUtc()}`;
+    clockTick();
   };
+  // REPLAY: đồng hồ hiện thời điểm đang xem
+  const clockTick = () => {
+    clock.textContent = `${store.live ? 'UTC' : 'REPLAY'} ${fmtUtc(new Date(store.now()))}`;
+    clock.classList.toggle('replay', !store.live);
+  };
+  let tTimer: ReturnType<typeof setTimeout> | null = null;
   bus.on('update', render);
   bus.on('filter', render);
-  setInterval(() => { clock.textContent = `UTC ${fmtUtc()}`; }, 1000);
+  bus.on('time', () => { tTimer ??= setTimeout(() => { tTimer = null; render(); }, 200); });
+  setInterval(clockTick, 500);
   render();
+  return { layersBtn };
 }

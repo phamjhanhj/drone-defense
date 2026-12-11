@@ -1,7 +1,8 @@
 /**
  * Khởi tạo giao diện chỉ huy: bản đồ địa cầu (Cesium) + lớp khu vực + lớp drone + top bar + cột điều khiển phải.
  * Nguồn dữ liệu: DroneSim (giả lập). Thay bằng adapter thật: tạo lớp mới implements `DroneSource` và truyền vào DroneStore.
- * Query: `?drones=N` (1…200, mặc định 14), `?seed=S`, `?zone=Z1` (mở sẵn khu vực), `?select=D01` (chọn sẵn drone).
+ * Query: `?drones=N` (1…200, mặc định 18), `?seed=S`, `?zone=Z1` (mở sẵn khu vực), `?select=D01` (chọn sẵn drone),
+ * `?intro=0` (bỏ cảnh mở đầu: địa cầu → bay về Ukraine).
  */
 import {
   BoundingSphere,
@@ -16,6 +17,12 @@ import {
 import { bus, state, ui } from './core';
 import { zoneById } from './data/zones';
 import { DRONE_PREFIX, DroneLayer } from './layers/droneLayer';
+import { CoverageLayer } from './layers/coverageLayer';
+import { DomeLayer } from './layers/domeLayer';
+import { GeoLayer } from './layers/geoLayer';
+import { mountLayerPanel } from './ui/layerPanel';
+import { loader } from './ui/loader';
+import { mountTimeline } from './ui/timeline';
 import { ZONE_PREFIX, ZoneLayer } from './layers/zoneLayer';
 import { createViewer } from './map/viewer';
 import { DroneSim } from './sim/droneSim';
@@ -25,26 +32,35 @@ import { mountTopBar } from './ui/topBar';
 
 export function fleetSize(search = location.search): number {
   const n = Number.parseInt(new URLSearchParams(search).get('drones') ?? '', 10);
-  return Number.isFinite(n) ? Math.max(1, Math.min(200, n)) : 14;
+  return Number.isFinite(n) ? Math.max(1, Math.min(200, n)) : 18;
 }
 
 export async function boot() {
   const q = new URLSearchParams(location.search);
   const seed = Number.parseInt(q.get('seed') ?? '', 10);
   // Nhãn Cesium vẽ vào canvas một lần: chờ font tải xong (tối đa 3 s) để không ra font dự phòng.
+  loader.set('TẢI FONT', 0.1);
   await Promise.race([
     Promise.all(['600 12px "Rajdhani"', '600 11px "JetBrains Mono"'].map((f) => document.fonts.load(f))),
     new Promise((r) => setTimeout(r, 3000)),
   ]).catch(() => {});
+  loader.set('KHỞI TẠO BẢN ĐỒ', 0.2);
   const map = await createViewer(document.getElementById('cz')!);
   const { viewer } = map;
 
+  loader.set('DỰNG LỚP', 0.3);
   const store = new DroneStore(new DroneSim(fleetSize(), Number.isFinite(seed) ? seed : 7));
-  new ZoneLayer(viewer, store);
-  const drones = new DroneLayer(viewer, store);
+  const ground = { ground: map.ground, groundEpoch: map.groundEpoch };
+  new GeoLayer(viewer);
+  const coverage = new CoverageLayer(viewer, store);
+  new ZoneLayer(viewer, store, { coverPct: (id) => coverage.pct(id), ground: map.ground });
+  new DomeLayer(viewer, store, map.ground);
+  const drones = new DroneLayer(viewer, store, ground);
 
-  mountTopBar(document.getElementById('topbar')!, store, () => map.home(1.6));
-  mountPanel(document.getElementById('panel')!, store);
+  const top = mountTopBar(document.getElementById('topbar')!, store, { home: () => map.home(1.6), theater: () => map.theater(1.8) });
+  mountLayerPanel(document.getElementById('layers')!, top.layersBtn, map);
+  mountPanel(document.getElementById('panel')!, store, { coverPct: (id) => coverage.pct(id) });
+  mountTimeline(document.getElementById('timeline')!, store);
 
   // --- camera theo sự kiện ---
   const flyToDrone = (id: string) => {
@@ -94,7 +110,7 @@ export async function boot() {
   h.setInputAction((e: { position: Cartesian2 }) => {
     const id = pickId(e.position);
     if (id?.startsWith(DRONE_PREFIX)) ui.select(id.slice(DRONE_PREFIX.length));
-    else if (id?.startsWith(ZONE_PREFIX)) ui.zone(id.slice(ZONE_PREFIX.length));
+    else if (id?.startsWith(ZONE_PREFIX)) ui.zone(id.split(':')[1]);
   }, ScreenSpaceEventType.LEFT_CLICK);
   h.setInputAction((e: { position: Cartesian2 }) => {
     const id = pickId(e.position);
@@ -118,7 +134,15 @@ export async function boot() {
 
   store.start();
   const z0 = q.get('zone'), s0 = q.get('select');
+  const intro = q.get('intro') !== '0' && !z0 && !s0;
   if (z0 && zoneById(z0)) ui.zone(z0);
   if (s0 && store.get(s0)) { ui.select(s0); if (!z0) flyToDrone(s0); }
+  if (!intro && !z0 && !s0) map.theater(0);
+
+  // Màn hình loading che tới khi tile nền của view đầu đã vẽ (có hạn chờ), rồi mới chạy cảnh mở đầu:
+  // thấy toàn địa cầu → bay về toàn cảnh Ukraine (bỏ nếu người dùng đã thao tác).
+  await loader.waitTiles(viewer);
+  loader.done();
+  if (intro) setTimeout(() => { if (!state.selected && !state.zoneFilter && !state.followed) map.theater(3.2); }, 900);
   (window as unknown as { __cmd: unknown }).__cmd = { viewer, store, state };
 }

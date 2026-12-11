@@ -2,6 +2,7 @@
 import { bus, el, state, ui } from '../core';
 import { STATUS_HEX, STATUS_LABEL } from '../data/types';
 import { zoneById } from '../data/zones';
+import { distanceM } from '../sim/geo';
 import { alertsOf, type DroneStore } from '../sim/store';
 import { ago, batteryHex, fmtHdg, fmtLat, fmtLon, linkHex } from './fmt';
 
@@ -9,8 +10,9 @@ const FIELDS = [
   ['lat', 'VĨ ĐỘ'], ['lon', 'KINH ĐỘ'],
   ['alt', 'ĐỘ CAO'], ['spd', 'TỐC ĐỘ'],
   ['hdg', 'HƯỚNG'], ['gps', 'GPS'],
-  ['rssi', 'TÍN HIỆU'], ['temp', 'NHIỆT ĐỘ'],
-  ['mission', 'NHIỆM VỤ'], ['seen', 'CẬP NHẬT'],
+  ['rssi', 'TÍN HIỆU'], ['base', 'CÁCH CĂN CỨ / TẦM SÓNG'],
+  ['temp', 'NHIỆT ĐỘ'], ['mission', 'NHIỆM VỤ'],
+  ['seen', 'CẬP NHẬT'],
 ] as const;
 
 export function mountDroneCard(root: HTMLElement, store: DroneStore) {
@@ -76,7 +78,12 @@ export function mountDroneCard(root: HTMLElement, store: DroneStore) {
     v.rssi.style.color = linkHex(d);
     v.temp.textContent = `${d.tempC.toFixed(1)} °C`;
     v.mission.textContent = d.missionId;
-    v.seen.textContent = ago(Date.now() - d.lastSeen);
+    if (z) {
+      const dist = distanceM(d, z.base);
+      v.base.textContent = `${(dist / 1000).toFixed(1)} / ${Math.round(z.radioRangeM / 1000)} km · ${Math.round((100 * dist) / z.radioRangeM)}%`;
+      v.base.style.color = linkHex(d);
+    }
+    v.seen.textContent = ago(store.now() - d.lastSeen);
     v.seen.style.color = d.status === 'lost' ? '#ff4b4b' : '';
     const al = alertsOf(d);
     alerts.replaceChildren(...al.map((a) => el('div', `alert ${a.level}`, `▲ ${a.text}`)));

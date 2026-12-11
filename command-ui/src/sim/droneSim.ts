@@ -5,9 +5,12 @@
  *  Ngẫu nhiên mất liên lạc (lost) một lúc: vị trí đứng yên, lastSeen không đổi, rồi tự hồi phục.
  * `stepDrone` là hàm thuần (nhận rng) để test được.
  */
-import type { Drone, DroneSource, LinkQuality, Zone } from '../data/types';
+import type { Drone, DroneSource, Zone } from '../data/types';
 import { ZONES, zoneById } from '../data/zones';
 import { angleDiff, bearingDeg, destination, distanceM, rng as makeRng, type LL } from './geo';
+import { linkOf, rssiAt } from './sensor';
+
+export { linkOf };
 
 export const SIM = {
   /** pin tiêu hao khi bay (%/s) — nhanh hơn thực tế để demo thấy chu kỳ */
@@ -44,10 +47,6 @@ export interface SimDrone {
 function patrol(z: Zone, r: () => number): LL[] {
   const n = 5 + Math.floor(r() * 3), rot = r() * 360, k = 0.35 + r() * 0.5;
   return Array.from({ length: n }, (_, i) => destination(z.center, rot + (i * 360) / n, z.radiusM * k * (0.8 + r() * 0.4)));
-}
-
-export function linkOf(rssi: number): LinkQuality {
-  return rssi > -85 ? 'good' : rssi > -100 ? 'degraded' : 'lost';
 }
 
 /** Tạo `n` drone chia đều cho các zone. */
@@ -137,9 +136,8 @@ export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number)
     if (d.batteryPct >= SIM.resumePct) d.status = 'airborne';
   }
 
-  // tín hiệu yếu dần theo khoảng cách tới căn cứ + nhiễu
-  const km = distanceM(d, z.base) / 1000;
-  d.rssiDbm = Math.round(-45 - 18 * Math.log10(1 + km) - r() * 6);
+  // tín hiệu yếu dần theo khoảng cách tới căn cứ so với phạm vi sóng của căn cứ (vòm sóng trên bản đồ) + nhiễu
+  d.rssiDbm = rssiAt(distanceM(d, z.base), z.radioRangeM, r());
   d.link = linkOf(d.rssiDbm);
   d.gpsSats = Math.max(6, Math.min(20, d.gpsSats + (r() < 0.1 ? (r() < 0.5 ? -1 : 1) : 0)));
   d.tempC += ((d.status === 'standby' ? 28 : 38) - d.tempC) * 0.05 * dt + (r() - 0.5) * 0.2;

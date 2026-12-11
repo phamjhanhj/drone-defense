@@ -9,8 +9,9 @@ import '@fontsource/rajdhani/600.css';
 import '@fontsource/rajdhani/700.css';
 import './styles.css';
 import { boot } from './app';
+import { loader } from './ui/loader';
 
 boot().catch((e) => {
   console.error(e);
-  document.body.insertAdjacentHTML('beforeend', `<div class="fatal">INIT FAILED · ${String(e?.message || e)}</div>`);
+  loader.fail(`KHỞI TẠO LỖI · ${String(e?.message || e)}`);
 });
