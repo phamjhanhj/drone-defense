@@ -81,6 +81,19 @@ export function createSfx() {
     /** M1.5: phát hiện vết nứt — beep trầm + âm lock */
     defect() { this.beep(220, 0.35, 'sawtooth', 0.07); for (let i = 0; i < 3; i++) this.beep(1760, 0.06, 'sine', 0.08, 0.4 + i * 0.09); },
     remind() { this.beep(880, 0.06, 'sine', 0.04); },
+    /** M1.6: khói che mục tiêu — noise trầm bùng lên rồi tắt */
+    smoke() {
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const s = ctx.createBufferSource(); s.buffer = noiseBuffer(0.9);
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(300, t + 0.8);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+      s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + 0.9);
+    },
+    /** M1.6: mất khoá mục tiêu */
+    lost() { this.beep(520, 0.12, 'square', 0.06); this.beep(330, 0.2, 'square', 0.06, 0.14); },
+    /** M1.6: thả tracking bug — click chip + 2 nốt cao */
+    bug() { this.beep(2400, 0.045, 'sine', 0.07); this.beep(1800, 0.05, 'sine', 0.06, 0.06); },
     alarm(on) {
       if (!ctx) return;
       clearInterval(alarmTimer); alarmTimer = null;

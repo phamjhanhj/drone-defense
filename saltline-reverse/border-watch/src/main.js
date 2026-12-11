@@ -78,6 +78,7 @@ try {
   // Frame chính vẽ đè ngay sau nên người chơi không thấy frame chụp.
   const photoCam = new THREE.PerspectiveCamera(10, 16 / 9, 0.3, 2000);
   function takePhoto(req) {
+    const t0 = performance.now();
     const from = req.pos || rig.pos; // req.pos: debug warp chụp từ vị trí orbit giả lập
     const dist = from.distanceTo(req.center);
     photoCam.position.copy(from);
@@ -105,7 +106,7 @@ try {
       const pts = (m.corners || []).map(proj);
       const c = m.center ? proj(m.center) : null;
       const bbox = pts.length ? { x0: Math.min(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), x1: Math.max(...pts.map((p) => p.x)), y1: Math.max(...pts.map((p) => p.y)) } : { x0: c.x, y0: c.y, x1: c.x, y1: c.y };
-      return { center: c || { x: (bbox.x0 + bbox.x1) / 2, y: (bbox.y0 + bbox.y1) / 2 }, bbox };
+      return { center: c || { x: (bbox.x0 + bbox.x1) / 2, y: (bbox.y0 + bbox.y1) / 2 }, bbox, lines: (m.lines || []).map((l) => l.map(proj)) };
     });
     const OW = 960, OH = 540;
     const out = document.createElement('canvas'); out.width = OW; out.height = OH;
@@ -115,6 +116,27 @@ try {
     c2.strokeStyle = 'rgba(95,227,255,.8)'; c2.lineWidth = 1;
     c2.beginPath(); c2.moveTo(OW / 2 - 10, OH / 2); c2.lineTo(OW / 2 + 10, OH / 2); c2.moveTo(OW / 2, OH / 2 - 10); c2.lineTo(OW / 2, OH / 2 + 10); c2.stroke();
     hud.addPhoto(out, req.label, { marks });
+    if (params.debug) console.log(`[photo] ${req.label} ${(performance.now() - t0).toFixed(0)} ms`);
+  }
+  // Ảnh chụp render thẳng ra canvas (target = null → tone-mapping + sRGB trong shader), khác với RT HDR của post → lần chụp đầu
+  // three phải biên dịch lại MỌI chương trình shader (khựng 2–3 s giữa chuyến bay). Làm nóng ở đây, lúc còn ở màn loading:
+  // biên dịch cả các pool InstancedMesh đang ẩn (LOD chưa tới lượt hiện) rồi vẽ thử một ảnh từ vị trí orbit.
+  if (!params.nowarm) {
+    const t0 = performance.now();
+    try {
+      const T = world.target.center;
+      const from = new THREE.Vector3(T.x + 60, T.y + 35, T.z);
+      photoCam.position.copy(from); photoCam.lookAt(T); photoCam.updateMatrixWorld();
+      const hidden = [];
+      scene.traverse((o) => { if (o.isInstancedMesh && !o.visible) { o.visible = true; hidden.push(o); } });
+      renderer.setRenderTarget(null);
+      renderer.compile(scene, photoCam);
+      hidden.forEach((o) => { o.visible = false; });
+      world.updateLOD?.(photoCam, true);
+      renderer.render(scene, photoCam);
+      world.updateLOD?.(camera, true);
+    } catch (e) { console.warn('[photo] warm-up failed:', e); }
+    if (params.debug) console.log(`[photo] warm-up ${(performance.now() - t0).toFixed(0)} ms`);
   }
   const frameRender = () => {
     const fg = flow.g;

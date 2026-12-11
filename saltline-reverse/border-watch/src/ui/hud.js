@@ -540,6 +540,29 @@ export function createHud(root) {
         g.restore();
       }
     }
+    // đường highlight xanh dọc vết nứt (thân + nhánh), vẽ dần theo traceP sau khi đã phát hiện
+    if (s.result === 'defect' && mk && mk.lines && mk.lines.length && (s.traceP || 0) > 0) {
+      const tp = ease(s.traceP);
+      g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+      g.shadowColor = '#2F9BFF'; g.shadowBlur = 16;
+      for (const pass of [{ w: 9, c: 'rgba(47,155,255,0.35)' }, { w: 3.5, c: '#5CC0FF' }]) {
+        g.strokeStyle = pass.c; g.lineWidth = pass.w;
+        for (const line of mk.lines) {
+          if (line.length < 2) continue;
+          const seg = []; let tot = 0;
+          for (let i = 1; i < line.length; i++) { const d = Math.hypot((line[i].x - line[i - 1].x) * RW, (line[i].y - line[i - 1].y) * RH); seg.push(d); tot += d; }
+          let left = tot * tp;
+          g.beginPath(); g.moveTo(mx(line[0].x), my(line[0].y));
+          for (let i = 1; i < line.length && left > 0; i++) {
+            const f = Math.min(1, left / Math.max(seg[i - 1], 1e-6));
+            g.lineTo(mx(line[i - 1].x + (line[i].x - line[i - 1].x) * f), my(line[i - 1].y + (line[i].y - line[i - 1].y) * f));
+            left -= seg[i - 1];
+          }
+          g.stroke();
+        }
+      }
+      g.restore();
+    }
     // nhãn góc ảnh
     g.font = '16px ui-monospace,Menlo,Consolas,monospace'; g.textBaseline = 'top';
     g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(10, 10, 230, 26);

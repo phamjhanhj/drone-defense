@@ -76,4 +76,20 @@ export const TIMING = {
   CLOCK_START: 13 * 3600 + 20 * 60, // 13:20:00 (ban ngày, M1.1)
 };
 
+// M1.6 — nhánh ENGAGE: mô phỏng đường gắn tracking bug → xe tăng chạy + khói → re-lock → giải gió → bổ nhào ném bug.
+// Vị trí bug/vết nứt lấy động từ part `crack`, nên tăng/giảm MOVE_DIST vẫn bám đúng điểm yếu.
+export const ENGAGE = {
+  PLAN_TIME: 3.0, PLAN_HOLD: 1.1,       // vẽ đường mô phỏng + giữ "ROUTE LOCKED"
+  MOVE_TIME: 3.2, MOVE_DX: -12, MOVE_DZ: -34, MOVE_DIST: 26, // hướng rút lui theo đường đất
+  SMOKE_INTERVAL: 0.18,                 // giây giữa 2 cụm khói
+  LOST_AFTER: 1.2,                      // mất target sau khi khói phủ
+  RELOCK_TIME: 2.6,
+  WIND_TIME: 2.6,
+  WIND_SPEED: 4.2, WIND_DIR_DEG: 318,   // gió thổi TỚI 318° (quy ước: 0° = +X, ngược chiều kim đồng hồ trên mặt phẳng XZ)
+  DRIFT_M: 2.0,                         // độ trôi gió hiển thị trên đường rơi
+  DIVE_TIME: 2.4,
+  RELEASE_OUT: 14, RELEASE_UP: 12,      // điểm thả cách vết nứt 14 m ngang, 12 m cao
+  BUG_FLIGHT: 0.9, BUG_HOLD: 2.4,
+};
+
 export const HUD_COLORS = { hud: '#9CFFB0', amber: '#FFB347', red: '#FF4A3D', cyan: '#5FE3FF' };

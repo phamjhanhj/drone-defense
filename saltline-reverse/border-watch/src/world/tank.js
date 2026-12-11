@@ -63,6 +63,8 @@ function crackTexture(seed) {
   stroke(pts, 7, 'rgba(0,0,0,1)');
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  // đường nứt (chuẩn hoá u = x/W, v = y/H từ góc trên-trái canvas) — flow.js đổi sang toạ độ thế giới để HUD vẽ đường highlight
+  t.userData.lines = [pts, ...branches].map((l) => l.map(([x, yy]) => [x / W, yy / H]));
   return t;
 }
 

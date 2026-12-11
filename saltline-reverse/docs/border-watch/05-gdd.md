@@ -107,6 +107,20 @@ Mỗi state có `enter()`, `update(dt)`, `exit()`; chuyển state bằng điều
 | `DEBRIEF` | Fade đen | Thống kê (mục 10), `[ REPLAY ]` | Click | → `TITLE` |
 | `PAUSED` (overlay) | Logic game và âm thanh dừng; render vẫn chạy | Overlay `PAUSED`, `[ RESUME ]`, `[ RESTART ]`, bảng phím (mục 11) | `ESC` / `P`, click | Mở từ mọi state chơi được. RESUME (hoặc `ESC`/`P` lần nữa) → state trước đó. RESTART → chơi lại từ đầu |
 
+### 6.1 Nhánh ENGAGE (M1.6 — cập nhật theo code hiện tại)
+
+Sau `REVIEW`, prompt B7 có ba lựa chọn: `[ START ENGAGE ]` (`SPACE`), `[ RAISE ALERT ]` (`A`), `[ CONTINUE MONITORING ]` (`X`). Chọn START ENGAGE chạy chuỗi state sau (tất cả tự động, không fail state):
+
+| State | Diễn biến | Ra |
+|---|---|---|
+| `ENGAGE_PLAN` (~4 s) | Vẽ đường mô phỏng cyan + waypoint từ drone tới part `crack`; banner `ENGAGEMENT PLAN — TRACKING BUG`, progress `ROUTE SIMULATION` | Hết `PLAN_TIME + PLAN_HOLD` → `ENGAGE_MOVE` |
+| `ENGAGE_MOVE` (~3 s) | Xe rút `MOVE_DIST` theo `MOVE_DX/DZ`, thả khói; sau `LOST_AFTER` ẩn bbox, banner `TARGET LOST — OBSCURANT` | Hết `MOVE_TIME` → `ENGAGE_RELOCK` |
+| `ENGAGE_RELOCK` (~3 s) | IR ironbow, progress `RE-ACQUISITION`; xong khoá lại MBT | Hết `RELOCK_TIME` → `ENGAGE_WIND` |
+| `ENGAGE_WIND` (~3 s) | Panel `WIND SOLUTION` + đường rơi cam nét đứt từ điểm thả tới `crack`, lệch theo vector gió | Hết `WIND_TIME` → `ENGAGE_DIVE` |
+| `ENGAGE_DIVE` (~6 s) | Drone bổ nhào tới điểm thả, ném tracking bug; chip rơi theo gió, gắn vào `crack`, beacon đỏ nhấp nháy; banner `TRACKING BUG DEPLOYED — SIGNAL LOCKED` | `BUG_FLIGHT + BUG_HOLD` → `DEBRIEF` |
+
+Mọi hằng số ở `src/config.js` mục `ENGAGE`. Debug: `?beat=ENGAGE_*`, `?autoplay=3`.
+
 ## 7. Hệ cảm biến
 
 Mọi cảm biến dùng chung hàm **chất lượng theo khoảng cách**:
@@ -261,12 +275,13 @@ ALERT    RAISED BY WARDEN 13:22:30
 ```
 
 ## 10. Debrief (Q15 — chỉ thống kê)
-`MISSION COMPLETE` · `MISSION TIME mm:ss` · `SCANS RUN 6` (B2: 3D, LIDAR, IR; B5: 3D, LIDAR — tự động; B6: IR) · `CLOSEST RANGE 102 m` · `FINAL CLASS MBT 0.91` · `CREW ASSESSMENT LIKELY 0.86` · `APPROACH OPERATOR | AUTO (TIMEOUT)` · `HOLDS n` · `MONITOR EXTENSIONS n` · `ALERT RAISED 13:22:30 (+mm:ss AFTER CREW ASSESSMENT)` · `[ REPLAY ]`.
+`MISSION COMPLETE` · `MISSION TIME mm:ss` · `SCANS RUN n` · `PHOTOS n` · `CLOSEST RANGE n M` · `FINAL CLASS MBT 0.9x` · `DEFECT CONF 0.8x` · **`TRACKING BUG DEPLOYED — L ROAD WHEEL ARM | —`** · `MONITOR EXTENSIONS n` · `ALERT RAISED mm:ss (…) | —` · `[ REPLAY ]`.
 
 ## 11. Điều khiển
 | Input | Tác dụng |
 |---|---|
-| Click / `SPACE` | Nút chính hiện tại (quét ở B1/B2; APPROACH ở B3; THERMAL ở B5_CLASSIFIED; RAISE ALERT ở B7). B5 tự quét, không có nút RESCAN |
+| Click / `SPACE` | Nút chính hiện tại (quét ở B1/B2; APPROACH ở B3; **START ENGAGE** ở B7). B5 tự quét, không có nút RESCAN |
+| `A` | `[ RAISE ALERT ]` ở B7 (tách khỏi `SPACE` để START ENGAGE là nút chính) |
 | `X` | Nút phụ của lựa chọn (HOLD ở B3; CONTINUE MONITORING ở B7) |
 | `Z` / Wheel | Zoom nấc 1× → 3× → 10× (`Z` xoay vòng, wheel nhích một nấc); chỉ ở FPV. Không còn kéo chuột để pan |
 | `1` / `2` | EO / IR |

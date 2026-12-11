@@ -13,6 +13,8 @@ float bwn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 const hazeGLSL = (sun) => /* glsl */`
 const vec3 BW_SUN = vec3(${sun.x.toFixed(5)}, ${sun.y.toFixed(5)}, ${sun.z.toFixed(5)});
 vec3 hazeCol(vec3 f, vec3 d){ float s = pow(max(dot(d, BW_SUN), 0.0), 5.0); return f * (1.0 + 0.55 * s * vec3(1.0, 0.82, 0.58)); }
+// haze seen against the ground: less blue than the sky haze (a blue-fogged ground band reads as a lake/sea)
+vec3 landHazeCol(vec3 f, vec3 d){ vec3 h = hazeCol(f, d); float l = dot(h, vec3(0.30, 0.55, 0.15)); return mix(h, vec3(l) * vec3(0.86, 0.90, 0.80), 0.7); }
 `;
 
 /**
@@ -53,7 +55,7 @@ export function installAtmosphereFog(sunDir) {
   #else
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
   #endif
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeCol(fogColor, normalize(vFogRel)), fogFactor);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, landHazeCol(fogColor, normalize(vFogRel)), fogFactor);
 #endif`;
 }
 
@@ -94,9 +96,10 @@ export function createSkyDome({ hdri, rot3, fogColor, sunDir }) {
         float m3 = smoothstep(h3 + 0.025, h3 - 0.025, deg);
         float tn = bwn(vec2(az * 120.0, deg * 70.0));
         float s = pow(max(dot(d, uSun), 0.0), 4.0);
-        vec3 ridge1 = mix(uFog * 0.82, vec3(0.070, 0.090, 0.070), 0.50) * (1.0 + 0.25 * s);
-        vec3 ridge2 = mix(uFog * 0.58, vec3(0.040, 0.055, 0.040), 0.58) * (1.0 + 0.20 * s);
-        vec3 ridge3 = mix(uFog * 0.40, vec3(0.022, 0.032, 0.022), 0.62) * (1.0 + 0.16 * s);
+        // ridges = forest seen through haze: green-grey and only slightly darker than the haze (dark blue-grey bands read as a sea)
+        vec3 ridge1 = uFog * vec3(0.88, 0.92, 0.84) * (1.0 + 0.25 * s);
+        vec3 ridge2 = uFog * vec3(0.78, 0.84, 0.70) * (1.0 + 0.20 * s);
+        vec3 ridge3 = uFog * vec3(0.68, 0.76, 0.58) * (1.0 + 0.16 * s);
         col = mix(col, ridge1 * (0.94 + 0.12 * tn), m1 * 0.55);
         col = mix(col, ridge2 * (0.92 + 0.16 * tn), m2 * 0.62);
         col = mix(col, ridge3 * (0.90 + 0.20 * tn), m3 * 0.68);
@@ -127,8 +130,11 @@ export function createFarGround({ heightAt, half, low, fogColor, sunDir }) {
     const x = cx * r, z = cz * r, dd = Math.max(Math.abs(x), Math.abs(z));
     // flush at the terrain edge, then flatten quickly: distant land should be a low forested plain dissolving into haze, not a
     // range of hill silhouettes (those read as pale torn sheets against the sky)
-    const k2 = 1 - 0.85 * Math.min(1, Math.max(0, (dd - (half - 10)) / 700));
-    P.push(x, heightAt(x, z) * k2 - 0.12, z);
+    const k2 = 1 - 0.45 * Math.min(1, Math.max(0, (dd - (half - 10)) / 700));
+    // thêm đồi thoải ở xa (biên độ tăng dần theo khoảng cách) để vành xa không phẳng như mặt nước
+    const far = Math.min(1, Math.max(0, (dd - half) / 1200));
+    const roll = far * 38 * (0.5 + 0.5 * Math.sin(x * 0.0031 + Math.cos(z * 0.0023) * 2.1) * Math.cos(z * 0.0027 - x * 0.0011));
+    P.push(x, heightAt(x, z) * k2 + roll - 0.12, z);
   }
   for (let i = 0; i < NR; i++) for (let j = 0; j < NA; j++) {
     const a = i * NA + j, b = i * NA + (j + 1) % NA, c = (i + 1) * NA + j, d = (i + 1) * NA + (j + 1) % NA;
@@ -140,7 +146,8 @@ export function createFarGround({ heightAt, half, low, fogColor, sunDir }) {
   // Unlit + a hand-written aerial-perspective fade to *exactly* the sky-dome horizon colour (same hazeCol()): scene fog alone
   // left the far ring a different shade from the sky, so its hill silhouettes read as pale torn paper. Here the ring converges
   // to the same haze, its silhouette disappears, and the sky dome's treeline carries the horizon.
-  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+  // DoubleSide: tam giác vành xa nhìn sát mặt đất dễ bị cull → lộ bầu trời haze qua lỗ = dải sáng như mặt biển
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uFog = { value: fogColor };
     sh.uniforms.uSun = { value: sunDir };
@@ -152,15 +159,23 @@ export function createFarGround({ heightAt, half, low, fogColor, sunDir }) {
         float crown = a * 0.45 + b * 0.35 + c * 0.2;
         // unlit ring: colours pre-multiplied to roughly match the sun-lit terrain at its edge (a darker ring read as a lake band)
         vec3 forest = mix(vec3(0.110, 0.140, 0.060), vec3(0.200, 0.240, 0.100), smoothstep(0.25, 0.8, crown));
-        vec3 meadow = vec3(0.250, 0.270, 0.120);
-        diffuseColor.rgb *= mix(forest, meadow, smoothstep(0.58, 0.78, m * 0.6 + m2 * 0.5) * 0.8);
+        vec3 meadow = vec3(0.180, 0.210, 0.090);
+        diffuseColor.rgb *= mix(forest, meadow, smoothstep(0.58, 0.78, m * 0.6 + m2 * 0.5) * 0.35) * 0.42;
         vec3 vd = normalize(vFW - cameraPosition);
         float dist = length(vFW - cameraPosition);
         vec3 haze = uFog * (1.0 + 0.55 * pow(max(dot(vd, uSun), 0.0), 5.0) * vec3(1.0, 0.82, 0.58));
-        // aerial perspective over vegetation: pass through a green-grey before reaching the blue sky haze (no blue mid band)
-        vec3 haze2 = mix(diffuseColor.rgb, haze * vec3(0.80, 0.86, 0.74), 0.55);
-        float k = smoothstep(150.0, 2600.0, dist);
-        diffuseColor.rgb = mix(mix(diffuseColor.rgb, haze2, smoothstep(0.0, 0.5, k)), haze, smoothstep(0.45, 1.0, k));
+        // aerial perspective over land: fade toward a desaturated grey-olive haze, never fully to the blue sky colour —
+        // the ground must stay a bit darker than the sky so the horizon reads as hills/forest, not a pale sea band.
+        float lum = dot(haze, vec3(0.30, 0.55, 0.15));
+        vec3 landHaze = mix(haze, vec3(lum) * vec3(0.86, 0.90, 0.80), 0.7); // = landHazeCol() of the scene fog
+        // continue the scene fog curve from the terrain edge (~0.4 at 800 m) so the seam is invisible
+        // same height-dependent density as the scene fog (fog_fragment) -> no brightness step at the terrain edge
+        float fogHm = cameraPosition.y + 0.5 * (vFW.y - cameraPosition.y);
+        float fogDn = 0.0005 * mix(1.5, 0.62, smoothstep(0.0, 140.0, fogHm));
+        float k = 1.0 - exp(-pow(fogDn * dist, 2.0));
+        // near the horizon converge to the exact sky-dome haze so the ring's edge dissolves instead of forming a dark band
+        landHaze = mix(landHaze, haze, smoothstep(1400.0, 3600.0, dist));
+        diffuseColor.rgb = mix(diffuseColor.rgb, landHaze, min(k, 0.97));
       }`);
   };
   mat.customProgramCacheKey = () => 'farGround2';

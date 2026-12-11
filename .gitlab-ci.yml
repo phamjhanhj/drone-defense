@@ -1,0 +1,19 @@
+# GitLab Pages: trang chọn demo (index.html ở root) + Border Watch (build từ source).
+# dist/ bị gitignore nên job này tự dựng lại: bundle three (fresh-map) -> prep GLB -> fetch Poly Haven -> build.mjs.
+pages:
+  stage: deploy
+  image: node:20
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    BW: saltline-reverse/border-watch
+  script:
+    - (cd saltline-reverse/fresh-map && npm ci)
+    - (cd $BW && npm ci && node tools/prep-assets.mjs && node tools/fetch-polyhaven.mjs && node build.mjs)
+    - mkdir -p public/border-watch
+    - cp index.html public/index.html
+    - cp -r $BW/dist public/border-watch/dist
+  artifacts:
+    paths:
+      - public
+    expire_in: 1 week

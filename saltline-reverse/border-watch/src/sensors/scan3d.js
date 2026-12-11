@@ -124,11 +124,14 @@ export function createScan3D({ scene, world }) {
     for (const m of meshes) {
       if (!m) continue;
       m.updateWorldMatrix(true, false);
-      let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-      g.applyMatrix4(m.matrixWorld);
-      const p = g.attributes.position.array;
-      for (let i = 0; i < p.length; i++) out.push(p[i]);
-      g.dispose();
+      // GLB qua meshopt bị lượng tử hoá (position Int16 normalized + scale ở node): phải đọc qua fromBufferAttribute
+      // (tự denormalize), không copy thẳng .array — copy thẳng ra toạ độ hàng chục nghìn mét = mảng xanh phủ cả màn hình.
+      const pa = m.geometry.attributes.position, idx = m.geometry.index, v = new THREE.Vector3();
+      const n = idx ? idx.count : pa.count;
+      for (let i = 0; i < n; i++) {
+        v.fromBufferAttribute(pa, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld);
+        out.push(v.x, v.y, v.z);
+      }
     }
   }
 

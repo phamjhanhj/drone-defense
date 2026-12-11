@@ -16,7 +16,8 @@ Cần chạy qua HTTP (ES modules + import map trỏ `../fresh-map/node_modules/
 
 | Phím | Tác dụng |
 |---|---|
-| Click / `SPACE` | Nút chính (quét; APPROACH ở B3; RAISE ALERT ở B7) |
+| Click / `SPACE` | Nút chính (quét; APPROACH ở B3; **START ENGAGE** ở B7) |
+| `A` | RAISE ALERT ở B7 |
 | `X` | Nút phụ (HOLD ở B3; CONTINUE MONITORING ở B7) |
 | Kéo chuột | Xoay gimbal (chỉ khi đang quét / theo dõi) |
 | Wheel | Zoom 1–12× |
@@ -27,18 +28,19 @@ Cần chạy qua HTTP (ES modules + import map trỏ `../fresh-map/node_modules/
 
 | Tham số | Tác dụng |
 |---|---|
-| `?beat=B3` | Nhảy thẳng vào beat (`B0 B1 B2_3D B2_LIDAR B2_IR B2_RESULT B3 B3_HOLD B4 B5_3D B5_LIDAR B5_CLASSIFIED B6_IR B6_HOTSPOT B7 B7_HOLD B7_ALERT DEBRIEF`) |
+| `?beat=REVIEW` | Nhảy thẳng vào beat (`TITLE INGRESS CONTACT TURN SCAN_3D SCAN_IR PHOTO CLASSIFIED REVIEW B7 B7_HOLD B7_ALERT ENGAGE_PLAN ENGAGE_MOVE ENGAGE_RELOCK ENGAGE_WIND ENGAGE_DIVE DEBRIEF`) |
 | `?fast=1` | Thời gian ×4 |
 | `?q=low` | Máy yếu: ít cây, không shadow, pixel ratio 1 |
 | `?seed=4207` | Seed terrain/cây |
-| `?autoplay=1\|2&sim=1` | Kiểm thử headless: tự chơi (1 = HOLD→hết giờ, CONTINUE→ALERT; 2 = APPROACH, ALERT); `&stopAt=B6_HOTSPOT&stopT=1` dừng để chụp |
+| `?autoplay=1\|2\|3&sim=1` | Kiểm thử headless: tự chơi (1 = CONTINUE→ALERT; 2 = ALERT ngay; **3 = START ENGAGE → tracking bug**); `&stopAt=ENGAGE_DIVE&stopT=4` dừng để chụp |
 
 ## Cấu trúc
 
 | File | Vai trò |
 |---|---|
 | `src/config.js` | **Mọi hằng số cân chỉnh** (GDD §4–§8): khoảng cách, thời gian, nhiệt độ, trọng số confidence, sương… |
-| `src/game/flow.js` | State machine B0…DEBRIEF, ATR confidence, QTE B3, lựa chọn B7, debug warp |
+| `src/game/flow.js` | State machine B0…DEBRIEF, ATR confidence, QTE B3, lựa chọn B7, nhánh ENGAGE, debug warp |
+| `src/game/engage.js` | Hiệu ứng nhánh ENGAGE: đường mô phỏng cyan, khói, đường rơi theo gió, tracking bug + beacon |
 | `src/game/rig.js` | Drone + gimbal camera (slew, pan, zoom, rung) |
 | `src/world/` | Terrain, cây, biên giới, xe tăng greybox (part có `userData.tempC`) |
 | `src/sensors/` | Post EO/IR, IR white-hot, LIDAR point cloud, 3D scan |

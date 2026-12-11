@@ -103,8 +103,10 @@
   text-shadow:0 0 4px rgba(255,179,71,.35)}
 .bw-prompt .bw-pt{font-size:27px;line-height:39px;letter-spacing:.06em}
 .bw-prompt .bw-pd{margin:21px 0 27px;font-size:18px;color:#d9c9a8}
-.bw-prompt .bw-pb{text-align:center}
-.bw-prompt .bw-btn{font-size:27px;padding:15px 45px}
+/* 3 lựa chọn (M1.6: START ENGAGE / RAISE ALERT / CONTINUE MONITORING) → xuống dòng thay vì tràn panel */
+.bw-prompt .bw-pb{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+.bw-prompt .bw-pb .bw-bw{margin:0}
+.bw-prompt .bw-btn{font-size:24px;padding:14px 30px}
 .bw-cd{margin-top:27px}
 .bw-cd .bw-bar{border-color:#FFB347;margin-top:0;height:12px}
 .bw-cd .bw-bar i{background:#9CFFB0;transform:scaleX(1)}

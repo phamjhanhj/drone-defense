@@ -111,6 +111,13 @@ export function createRig(camera, canvas, { scene, drone } = {}) {
     get aiming() { return aiming; },
     setView(v) { if (v !== view) { view = v; first = true; if (v !== 'FPV') zi = 0; } },
     cycleZoom() { if (view === 'FPV') zi = (zi + 1) % ZOOMS.length; return ZOOMS[zi]; },
+    /** đặt nấc zoom FPV gần nhất với giá trị yêu cầu (vd 3 → 3×); không làm gì ở view THIRD */
+    setZoomLevel(z) {
+      if (view !== 'FPV') return ZOOMS[zi];
+      let best = 0;
+      ZOOMS.forEach((v, i) => { if (Math.abs(v - z) < Math.abs(ZOOMS[best] - z)) best = i; });
+      zi = best; return ZOOMS[zi];
+    },
     setDronePos(p) { pos.copy(p); },
     aimAt(p, k = 3) { aiming = true; aimPoint.copy(p); slewK = k; },
     aimForward(k = 3) { aiming = false; slewK = k; },
