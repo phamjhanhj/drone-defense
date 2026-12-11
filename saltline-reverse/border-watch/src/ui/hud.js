@@ -150,7 +150,8 @@ export function createHud(root) {
   // ---- buttons helper ----
   function makeBtn(parent, a, defKey, onClick) {
     const wrap = el('div', 'bw-bw', parent);
-    const b = el('button', 'bw-btn', wrap, '[ ' + a.label + ' ]');
+    const lbl = String(a.label).trim();
+    const b = el('button', 'bw-btn', wrap, lbl.startsWith('[') ? lbl : '[ ' + lbl + ' ]'); // label đã có ngoặc thì không bọc thêm
     b.type = 'button';
     if (a.danger) b.classList.add('bw-danger');
     else if (!a.primary) b.classList.add('bw-secondary');
@@ -393,12 +394,172 @@ export function createHud(root) {
     if (key) el('div', 'bw-key', w, key);
   });
   const keys = el('div', 'bw-keys', pauseP);
-  [['SPACE', 'PRIMARY ACTION / SKIP INTRO'], ['X', 'SECONDARY CHOICE'], ['1 / 2', 'EO / IR'], ['V', '3RD-PERSON / FPV VIEW'],
+  [['SPACE', 'PRIMARY ACTION'], ['X', 'SECONDARY CHOICE'], ['1 / 2', 'EO / IR'], ['V', '3RD-PERSON / FPV VIEW'],
     ['Z / WHEEL', 'FPV ZOOM 1× / 3× / 10×'], ['F1', 'HIDE HUD'], ['ESC / P', 'PAUSE']].forEach(([k, v]) => {
     const r = el('div', 'bw-dr', keys); el('span', '', r, k); el('span', '', r, v);
   });
   /** showPause(true, {onResume, onRestart}) | showPause(false) */
   function showPause(on, cbs) { if (cbs) pauseCbs = { resume: cbs.onResume, restart: cbs.onRestart }; pause.classList.toggle('bw-hidden', !on); }
+
+  // ---- M1.4: khung bộ phận (cyan) + panel COMPONENT ANALYSIS + gallery ảnh ----
+  const pbox = el('div', 'bw-target bw-t-cy bw-above bw-hidden', st);
+  const pboxB = el('div', 'bw-tb', pbox); for (let i = 0; i < 4; i++) el('i', '', pboxB);
+  const pboxL = el('div', 'bw-tl', pbox);
+  let pbState = null;
+  function renderPartBox() {
+    if (!pbState) { pbox.classList.add('bw-hidden'); return; }
+    const r = pbState.rect;
+    pbox.classList.remove('bw-hidden');
+    pbox.style.transform = 'translate(' + Math.round(toX(r.x)) + 'px,' + Math.round(toY(r.y)) + 'px)';
+    pbox.style.width = Math.max(40, Math.round(r.w / S)) + 'px';
+    pbox.style.height = Math.max(30, Math.round(r.h / S)) + 'px';
+    if (pboxL.textContent !== pbState.label) pboxL.textContent = pbState.label;
+  }
+  reTarget.push(renderPartBox);
+  /** setPartBox(rect px màn hình | null, label) */
+  function setPartBox(rect, label) { pbState = rect ? { rect, label: label || '' } : null; renderPartBox(); }
+
+  const comp = el('div', 'bw-panel bw-comp bw-hidden', st);
+  el('h3', '', comp, 'COMPONENT ANALYSIS');
+  const compRows = el('div', '', comp);
+  let compSig = '';
+  /** showComponents([{name, state:'pending'|'analyzing'|'done', text}] | null) */
+  function showComponents(rows) {
+    const sig = rows ? JSON.stringify(rows) : '';
+    if (sig === compSig) return; compSig = sig;
+    comp.classList.toggle('bw-hidden', !rows);
+    if (!rows) return;
+    compRows.textContent = '';
+    rows.forEach((r) => {
+      const d = el('div', 'bw-cr bw-' + r.state, compRows);
+      el('span', 'bw-cn', d, r.name);
+      el('span', 'bw-ct', d, r.state === 'pending' ? '—' : r.state === 'analyzing' ? 'ANALYZING…' : r.text);
+    });
+  }
+
+  const gal = el('div', 'bw-gallery bw-hidden', st);
+  const preview = el('div', 'bw-preview bw-hidden', st);
+  let prevTimer = 0;
+  const photos = []; // M1.5: ảnh đã chụp {canvas, label, marks, fig} — dùng cho panel IMAGE REVIEW
+  /** addPhoto(canvas, label, {marks}): ảnh mới phóng to ~1 s rồi nằm trong dải gallery. marks: [{center:{x,y}, bbox:{x0,y0,x1,y1}}] toạ độ chuẩn hoá 0..1 */
+  function addPhoto(canvas, label, opts) {
+    gal.classList.remove('bw-hidden');
+    const url = canvas.toDataURL('image/jpeg', 0.85);
+    const f = el('figure', 'bw-ph-new', gal);
+    photos.push({ canvas, label, marks: (opts && opts.marks) || [], fig: f });
+    const img = el('img', '', f); img.src = url; img.alt = label;
+    el('figcaption', '', f, label);
+    preview.textContent = '';
+    const pi = el('img', '', preview); pi.src = url; pi.alt = label;
+    el('div', 'bw-pcap', preview, 'IMG ' + String(gal.children.length).padStart(2, '0') + ' · ' + label);
+    preview.classList.remove('bw-hidden');
+    clearTimeout(prevTimer);
+    prevTimer = setTimeout(() => { preview.classList.add('bw-hidden'); f.classList.remove('bw-ph-new'); }, 1100);
+  }
+  function clearPhotos(hideOnly) {
+    gal.classList.add('bw-hidden'); preview.classList.add('bw-hidden');
+    if (!hideOnly) { gal.textContent = ''; photos.length = 0; }
+  }
+  /** markPhoto(idx, 'defect'): viền đỏ cho thumbnail */
+  function markPhoto(idx, kind) {
+    const p = photos[idx]; if (!p) return;
+    p.fig.classList.toggle('bw-defect', kind === 'defect');
+  }
+  const photoCount = () => photos.length;
+  const photoMarks = (idx) => (photos[idx] ? photos[idx].marks : []);
+
+  // ---- M1.5: panel IMAGE REVIEW — vẽ hoàn toàn theo state truyền vào mỗi frame (không CSS animation) ----
+  const RW = 1076, RH = 605;
+  const rev = el('div', 'bw-panel bw-review bw-hidden', st);
+  const revHead = el('div', 'bw-rvh', rev);
+  el('span', 'bw-rvt', revHead, 'IMAGE REVIEW');
+  const revLbl = el('span', 'bw-rvl', revHead);
+  const revCnt = el('span', 'bw-rvc', revHead);
+  const revCv = el('canvas', 'bw-rvcv', rev); revCv.width = RW; revCv.height = RH;
+  const rctx = revCv.getContext('2d');
+  const rc = {};
+  const ease = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+  /** showReview({idx,total,photo,scanP,result:null|'clear'|'defect',zoomP,label,conf,time} | null) */
+  function showReview(s) {
+    if (!s) { if (rc.vis !== 0) { rc.vis = 0; rev.classList.add('bw-hidden'); } return; }
+    if (rc.vis !== 1) { rc.vis = 1; rev.classList.remove('bw-hidden'); }
+    const cnt = 'SCAN ' + (s.idx + 1) + '/' + s.total;
+    if (rc.cnt !== cnt) { rc.cnt = cnt; revCnt.textContent = cnt; }
+    const lbl = 'IMG ' + String(s.photo + 1).padStart(2, '0') + ' · ' + (s.label || '');
+    if (rc.lbl !== lbl) { rc.lbl = lbl; revLbl.textContent = lbl; }
+    const p = photos[s.photo];
+    const g = rctx;
+    g.fillStyle = '#000'; g.fillRect(0, 0, RW, RH);
+    const mk = p && p.marks && p.marks[0];
+    const bb = mk && mk.bbox;
+    const z = ease(s.zoomP || 0);
+    let sc = 1, vx = 0, vy = 0;
+    if (bb && z > 0) {
+      sc = 1 + 2 * z; // crop ~3x
+      const cx = mk.center ? mk.center.x : (bb.x0 + bb.x1) / 2, cy = mk.center ? mk.center.y : (bb.y0 + bb.y1) / 2;
+      vx = Math.max(0, Math.min(1 - 1 / sc, (0.5 + (cx - 0.5) * z) - 0.5 / sc));
+      vy = Math.max(0, Math.min(1 - 1 / sc, (0.5 + (cy - 0.5) * z) - 0.5 / sc));
+    }
+    const mx = (u) => (u - vx) * sc * RW, my = (v) => (v - vy) * sc * RH;
+    if (p) {
+      const iw = p.canvas.width, ih = p.canvas.height;
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      g.drawImage(p.canvas, vx * iw, vy * ih, iw / sc, ih / sc, 0, 0, RW, RH);
+    }
+    const scanY = my(s.scanP || 0);
+    // vùng chưa quét tối đi, vùng đã quét hơi sáng
+    if ((s.scanP || 0) < 1) {
+      g.fillStyle = 'rgba(0,10,14,0.38)'; g.fillRect(0, scanY, RW, RH - scanY);
+      g.fillStyle = 'rgba(95,227,255,0.07)'; g.fillRect(0, 0, RW, Math.max(0, scanY));
+    }
+    // lưới cyan mờ
+    g.strokeStyle = 'rgba(95,227,255,0.13)'; g.lineWidth = 1; g.beginPath();
+    for (let x = 0; x <= RW; x += 54) { g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, RH); }
+    for (let y = 0; y <= RH; y += 54) { g.moveTo(0, y + 0.5); g.lineTo(RW, y + 0.5); }
+    g.stroke();
+    // vạch quét
+    if ((s.scanP || 0) > 0 && (s.scanP || 0) < 1) {
+      const gr = g.createLinearGradient(0, scanY - 40, 0, scanY);
+      gr.addColorStop(0, 'rgba(95,227,255,0)'); gr.addColorStop(1, 'rgba(95,227,255,0.28)');
+      g.fillStyle = gr; g.fillRect(0, scanY - 40, RW, 40);
+      g.save(); g.shadowColor = '#5FE3FF'; g.shadowBlur = 12; g.strokeStyle = '#5FE3FF'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(0, scanY); g.lineTo(RW, scanY); g.stroke(); g.restore();
+    }
+    // khung đỏ quanh vết nứt khi vạch quét đi qua
+    const t = s.time || 0;
+    if (bb && (s.scanP || 0) >= bb.y0) {
+      const pad = 8 * sc;
+      const x = mx(bb.x0) - pad, y = my(bb.y0) - pad, w = (bb.x1 - bb.x0) * sc * RW + pad * 2, h = (bb.y1 - bb.y0) * sc * RH + pad * 2;
+      const defect = s.result === 'defect';
+      const on = defect || Math.floor(t * 6) % 2 === 0;
+      if (on) {
+        g.save(); g.strokeStyle = '#FF4A3D'; g.lineWidth = 3;
+        if (defect) { g.shadowColor = '#FF4A3D'; g.shadowBlur = 14 + 8 * Math.sin(t * 8); }
+        g.strokeRect(x, y, w, h);
+        if (defect) { g.lineWidth = 1.5; g.strokeRect(x - 7, y - 7, w + 14, h + 14); }
+        g.restore();
+      }
+    }
+    // nhãn góc ảnh
+    g.font = '16px ui-monospace,Menlo,Consolas,monospace'; g.textBaseline = 'top';
+    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(10, 10, 230, 26);
+    g.fillStyle = '#5FE3FF'; g.fillText(lbl, 18, 15);
+    if (s.result === 'clear') {
+      g.save(); g.translate(RW / 2, RH / 2); g.rotate(-0.07);
+      g.font = 'bold 44px ui-monospace,Menlo,Consolas,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const txt = 'NO STRUCTURAL ANOMALY', tw = g.measureText(txt).width;
+      g.fillStyle = 'rgba(0,20,6,0.55)'; g.fillRect(-tw / 2 - 24, -42, tw + 48, 84);
+      g.strokeStyle = '#4BFF7A'; g.lineWidth = 4; g.strokeRect(-tw / 2 - 24, -42, tw + 48, 84);
+      g.fillStyle = '#4BFF7A'; g.fillText(txt, 0, 2); g.restore();
+    } else if (s.result === 'defect') {
+      const txt = 'HAIRLINE CRACK — L ROAD WHEEL ARM · CONF ' + (typeof s.conf === 'number' ? s.conf.toFixed(2) : s.conf);
+      g.save(); g.font = 'bold 26px ui-monospace,Menlo,Consolas,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const tw = g.measureText(txt).width;
+      g.fillStyle = 'rgba(30,0,0,0.72)'; g.fillRect(RW / 2 - tw / 2 - 20, RH - 70, tw + 40, 48);
+      g.strokeStyle = '#FF4A3D'; g.lineWidth = 2; g.strokeRect(RW / 2 - tw / 2 - 20, RH - 70, tw + 40, 48);
+      g.fillStyle = '#FF4A3D'; g.fillText(txt, RW / 2, RH - 45); g.restore();
+    }
+  }
 
   function setVisible(v) { hud.classList.toggle('bw-off', !v); fx.style.visibility = v ? '' : 'hidden'; }
   function setReticleInverted(b) { reticleInv = !!b; applyRet(); }
@@ -412,5 +573,6 @@ export function createHud(root) {
     setTelemetry, log, setTarget, setProgress, setActions, showResult, showPrompt, updateCountdown,
     setBanner, setHotspots, setConclusion, setAlarm, showReport, showTitle, hideTitle, showIntroTitle,
     showDebrief, hideDebrief, setVisible, setReticleInverted, flash, fade, setView, showPause,
+    setPartBox, showComponents, addPhoto, clearPhotos, markPhoto, showReview, photoCount, photoMarks,
   };
 }

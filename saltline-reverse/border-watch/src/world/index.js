@@ -1,9 +1,14 @@
 import * as THREE from 'three';
-import { WORLD, THERMAL } from '../config.js';
+import { WORLD, THERMAL, FLIGHT } from '../config.js';
 import { rng } from '../../../fresh-map/src/rng.js';
 import { createDrone, createGrass } from '../../../fresh-map/src/assets/procedural.js';
 import { buildTank } from './tank.js';
 import { buildFrontline, inFrontline } from './frontline.js';
+import { buildEnvironment } from './env.js';
+import { applyHdri } from './sky.js';
+import { createTerrainMaterial, buildControlMap } from './terrainMat.js';
+import { createPondWater } from './water.js';
+import { installAtmosphereFog, createSkyDome, createFarGround, createDust, createTufts } from './atmosphere.js';
 
 // ---------- noise ----------
 function makeNoise(seed) {
@@ -46,17 +51,43 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   const T = WORLD.TARGET;
   const HALF = WORLD.SIZE / 2;
 
+  // ---------- pond + fuel point layout (M2 env) ----------
+  // Pond: ~38 m from the tank toward the border side (az 128 deg), clear of the 6 photo azimuths (30/80/180/245/295/340).
+  // Fuel point: 50 m away on the opposite (road / rear) side, az ~304 deg.
+  const PA = THREE.MathUtils.degToRad(128);
+  const POND = { x: T.x + Math.cos(PA) * 38, z: T.z + Math.sin(PA) * 38, r: 18, depth: 2.0, y: 0 };
+  const pf = (a) => 1 + .10 * Math.sin(2 * a + .7) + .06 * Math.sin(3 * a + 2.1) + .04 * Math.sin(5 * a + 4.0); // irregular shoreline
+  const pondE = (x, z) => Math.hypot(x - POND.x, z - POND.z) * pf(Math.atan2(z - POND.z, x - POND.x)); // 'effective' distance
+  POND.radiusAt = (a) => POND.r / pf(a);
+  const FUEL = { x: T.x + 28, z: T.z - 42 };
+  // irregular, thin mud rim: patchy width (grass reaches the waterline in places, mud flats up to ~5 m elsewhere)
+  const pondMud = (x, z) => {
+    const pe = pondE(x, z);
+    if (pe > POND.r + 8) return 0;
+    const n = N2.fbm(x / 5.5 + 40, z / 5.5 - 13, 3), n2 = N2.fbm(x / 21 + 5, z / 21 + 9, 2);
+    const width = .6 + 4.6 * smooth(.32, .72, n2) * (.35 + 1.0 * n);
+    return 1 - smooth(POND.r * .9, POND.r + width, pe);
+  };
+
   // ---------- height ----------
   const rawH = (x, z) => {
     const n = N.fbm(x / 340 + 3.1, z / 340 + 7.7, 5);
     return Math.pow(Math.min(1, Math.max(0, (n - .25) * 1.7)), 1.5) * WORLD.MAX_HEIGHT * .85;
   };
   const baseT = rawH(T.x, T.z) * .5;
+  POND.y = baseT - 0.4;
   const heightAt = (x, z) => {
     let h = rawH(x, z);
     const d = Math.hypot(x - T.x, z - T.z);
     const k = smooth(WORLD.TARGET_FLAT_RADIUS * .6, WORLD.TARGET_FLAT_RADIUS * 1.8, d);
-    return baseT + (h - baseT) * k;
+    h = baseT + (h - baseT) * k;
+    const pe = pondE(x, z);
+    if (pe < POND.r * 2.7) {
+      h = baseT + (h - baseT) * smooth(POND.r * 1.2, POND.r * 2.7, pe); // flat rim
+      const t = Math.min(1, pe / (POND.r * 1.35));
+      h -= POND.depth * (1 - t * t) * (1 - t * t);                      // shallow basin, water line at pe = r
+    }
+    return h;
   };
 
   // ---------- road polyline ----------
@@ -77,9 +108,22 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   };
 
   const scene = new THREE.Scene();
-  const fogCol = new THREE.Color(0xb9cadb);
+  const assets = typeof window !== 'undefined' ? window.__assets : null;
+  const sunEl = THREE.MathUtils.degToRad(WORLD.SUN_ELEVATION_DEG);
+  const sunAz = THREE.MathUtils.degToRad(WORLD.SUN_AZIMUTH_DEG);
+  const sunDir = new THREE.Vector3(Math.sin(sunAz) * Math.cos(sunEl), Math.sin(sunEl), -Math.cos(sunAz) * Math.cos(sunEl)).normalize();
+  // M2 Phase 2b: HDRI sky + IBL (sunDir is overwritten with the HDRI sun, rotated to the game's sun azimuth). Fallback: procedural sky.
+  let hl = null;
+  if (assets?.hdri && typeof window !== 'undefined' && window.__renderer) {
+    try { hl = applyHdri({ renderer: window.__renderer, scene, hdri: assets.hdri, sunDir, sunAzDeg: WORLD.SUN_AZIMUTH_DEG, sunRatio: 3.0 }); }
+    catch (e) { console.warn('[sky] HDRI setup failed, procedural sky:', e); hl = null; scene.environment = null; }
+  }
+  const fogCol = hl ? hl.horizon.clone().multiplyScalar(1.0) : new THREE.Color(0xb9cadb);
   scene.fog = new THREE.FogExp2(fogCol, WORLD.FOG_DENSITY);
-  scene.background = fogCol.clone();
+  if (!hl) scene.background = fogCol.clone();
+  installAtmosphereFog(sunDir); // height/distance haze + sun-warm tint shared with the sky dome horizon
+  const sunIntensity = hl ? hl.sunIntensity : 3;
+  const sunColor = new THREE.Color(1.0, .95, .86);
 
   // ---------- terrain ----------
   const SEG = low ? 192 : 256;
@@ -88,11 +132,8 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   const pos = tg.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const grassA = new THREE.Color(0x5f6b3a), grassB = new THREE.Color(0x7d7b46), dry = new THREE.Color(0x9a8d5c);
-  const dirt = new THREE.Color(0x6f5a41), tmp = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const h = heightAt(x, z);
-    pos.setY(i, h);
+  const dirt = new THREE.Color(0x6f5a41), mudC = new THREE.Color(0x40362a), tmp = new THREE.Color();
+  const paint = (x, z, h) => {
     const n = N2.fbm(x / 45, z / 45, 3);
     tmp.copy(grassA).lerp(grassB, n).lerp(dry, smooth(.55, .8, N2.fbm(x / 120 + 9, z / 120, 2)) * .6);
     tmp.multiplyScalar(.85 + .3 * (h / WORLD.MAX_HEIGHT));
@@ -102,10 +143,68 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
     tmp.lerp(dirt, rk * .95);
     // đất trần quanh mục tiêu
     tmp.lerp(dirt, (1 - smooth(6, 22, dTarget)) * .4);
+    // wet mud around / under the pond
+    const pm = pondMud(x, z);
+    if (pm > 0) tmp.lerp(mudC, pm * .8);
+    return tmp;
+  };
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const h = heightAt(x, z);
+    pos.setY(i, h);
+    paint(x, z, h);
     colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
   }
+  // The pond needs finer geometry than the 6 m terrain grid: cut a grid-aligned window out of the coarse mesh
+  // and fill it with a 1 m patch whose border vertices lie on the coarse mesh edges (no cracks).
+  const CELL = WORLD.SIZE / SEG, SUB = 6;
+  const wi0 = Math.floor((POND.x - 36 + HALF) / CELL), wi1 = Math.ceil((POND.x + 36 + HALF) / CELL);
+  const wj0 = Math.floor((POND.z - 36 + HALF) / CELL), wj1 = Math.ceil((POND.z + 36 + HALF) / CELL);
+  const wx0 = -HALF + wi0 * CELL, wx1 = -HALF + wi1 * CELL, wz0 = -HALF + wj0 * CELL, wz1 = -HALF + wj1 * CELL;
+  {
+    tg.computeVertexNormals(); // before cutting, so the window border keeps smooth normals
+    const src = tg.index.array, keep = [];
+    for (let i = 0; i < src.length; i += 3) {
+      const a = src[i], b = src[i + 1], c = src[i + 2];
+      const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3, cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+      if (cx > wx0 && cx < wx1 && cz > wz0 && cz < wz1) continue;
+      keep.push(a, b, c);
+    }
+    tg.setIndex(keep);
+  }
   tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  tg.computeVertexNormals();
+  const buildPondPatch = () => {
+    const nx = (wi1 - wi0) * SUB, nz = (wj1 - wj0) * SUB, sx = (wx1 - wx0) / nx, sz = (wz1 - wz0) / nz;
+    const P = [], C = [], Nn = [], UV = [], IDX = [];
+    const lerpEdge = (fixedX, a) => { // a = coordinate along the edge
+      const f = (a + HALF) / CELL, i = Math.floor(f), t = f - i, A = -HALF + i * CELL, B2 = A + CELL;
+      return fixedX ? [heightAt, A, B2, t] : [heightAt, A, B2, t];
+    };
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+      const x = wx0 + i * sx, z = wz0 + j * sz;
+      const onX = i === 0 || i === nx, onZ = j === 0 || j === nz;
+      let h;
+      if (onX && !onZ) { const [, A, B2, t] = lerpEdge(true, z); h = heightAt(x, A) * (1 - t) + heightAt(x, B2) * t; }
+      else if (onZ && !onX) { const [, A, B2, t] = lerpEdge(false, x); h = heightAt(A, z) * (1 - t) + heightAt(B2, z) * t; }
+      else h = heightAt(x, z);
+      P.push(x, h, z);
+      const e = .6, gx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e), gz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+      const l = Math.hypot(gx, 1, gz); Nn.push(-gx / l, 1 / l, -gz / l);
+      paint(x, z, h); C.push(tmp.r, tmp.g, tmp.b);
+      UV.push((x + HALF) / WORLD.SIZE, .5 - z / WORLD.SIZE);
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      IDX.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+    g.setIndex(IDX);
+    return g;
+  };
   const detail = canvasTex(256, (g, s) => {
     const rr = rng(seed + 3);
     g.fillStyle = '#c8c8c8'; g.fillRect(0, 0, s, s);
@@ -120,6 +219,21 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   terrain.receiveShadow = true;
   tag(terrain, THERMAL.GROUND);
   scene.add(terrain);
+  const pondTerrain = new THREE.Mesh(buildPondPatch(), terrain.material);
+  pondTerrain.name = 'terrain_pond'; pondTerrain.receiveShadow = true; pondTerrain.frustumCulled = true;
+  tag(pondTerrain, THERMAL.GROUND);
+  scene.add(pondTerrain);
+
+  // ---------- pond water: planar reflection + ripple normals + depth-based shore (water.js); IR: uniform cool (tempC 11) ----------
+  const water = createPondWater({
+    pond: POND, heightAt, renderer: window.__renderer, sunDir,
+    sunColor: sunColor.clone().multiplyScalar(sunIntensity),
+    body: new THREE.Color().setScalar(hl ? (hl.skyE + .3 * sunIntensity * sunDir.y) / Math.PI : 1.2),
+    sky: hl ? hl.horizon.clone() : fogCol.clone(),
+  });
+  const pondWater = water.mesh;
+  scene.add(pondWater);
+  const pond = { x: POND.x, z: POND.z, r: POND.r, y: POND.y, depth: POND.depth, radiusAt: POND.radiusAt, mesh: pondWater };
 
   // ---------- track marks (ribbon theo địa hình) ----------
   const trackMat = new THREE.MeshLambertMaterial({ color: 0x2a2018, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -150,9 +264,6 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   }
 
   // ---------- sky ----------
-  const sunEl = THREE.MathUtils.degToRad(WORLD.SUN_ELEVATION_DEG);
-  const sunAz = THREE.MathUtils.degToRad(WORLD.SUN_AZIMUTH_DEG);
-  const sunDir = new THREE.Vector3(Math.sin(sunAz) * Math.cos(sunEl), Math.sin(sunEl), -Math.cos(sunAz) * Math.cos(sunEl)).normalize();
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(3200, 32, 16),
     new THREE.ShaderMaterial({
@@ -173,11 +284,24 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   sky.name = 'sky'; sky.userData.isSky = true; tag(sky, THERMAL.SKY);
   sky.renderOrder = -10; sky.frustumCulled = false;
   scene.add(sky);
+  // with the HDRI the EO background is the HDRI itself; the (IR-tagged) sky dome is only shown in IR (setIR)
+  // EO: our own dome (HDRI + horizon haze + ridges, see atmosphere.js) instead of scene.background
+  const irBG = new THREE.Color(0x000000);
+  const dome = hl ? createSkyDome({
+    hdri: assets.hdri, fogColor: fogCol, sunDir,
+    rot3: new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, hl.rotY, 0))).transpose(),
+  }) : null;
+  if (dome) { scene.add(dome); scene.background = null; }
+  sky.visible = !hl;
+  const farGround = createFarGround({ heightAt, half: HALF, low, fogColor: fogCol, sunDir });
+  tag(farGround, THERMAL.GROUND); scene.add(farGround);
+  const dust = createDust({ sunDir, low });
+  scene.add(dust);
+  const setIR = (b) => { dust.visible = !b; if (!hl) return; sky.visible = !!b; dome.visible = !b; scene.background = b ? irBG : null; };
 
   // ---------- lights ----------
-  const hemi = new THREE.HemisphereLight(0xb4d0f5, 0x6b5a45, 1.25);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff1dc, 3);
+  if (!hl) scene.add(new THREE.HemisphereLight(0xb4d0f5, 0x6b5a45, 1.25)); // with the HDRI the ambient comes from IBL
+  const sun = new THREE.DirectionalLight(sunColor, sunIntensity);
   const ty = heightAt(T.x, T.z);
   const tpos = new THREE.Vector3(T.x, ty, T.z);
   sun.position.copy(tpos).addScaledVector(sunDir, 300);
@@ -185,40 +309,37 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   scene.add(sun, sun.target);
   if (!low) {
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    // orbit area (tank +-100 m, pond / fuel point included): 230 m ortho box on a 4096 map = 5.6 cm/texel; PCF radius -> soft edges
+    sun.shadow.mapSize.set(4096, 4096);
     const sc = sun.shadow.camera;
-    sc.left = sc.bottom = -125; sc.right = sc.top = 125; sc.near = 50; sc.far = 650;
-    sun.shadow.bias = -.0006; sun.shadow.normalBias = .3;
+    sc.left = sc.bottom = -115; sc.right = sc.top = 115; sc.near = 50; sc.far = 650;
+    sun.shadow.bias = -.0004; sun.shadow.normalBias = .2; sun.shadow.radius = 2.5;
   }
+  // The shadow map is only re-rendered when the focus cell changes (main.js turns autoUpdate off): the scene casters are
+  // static while the camera orbits the tank, so this saves the whole shadow pass on the PHOTO/REVIEW/DEBRIEF frames.
+  let focusKey = '';
   const setFocus = (p) => {
     const gx = Math.round(p.x / 10) * 10, gz = Math.round(p.z / 10) * 10, gy = Math.round(p.y / 10) * 10;
+    const key = `${gx},${gy},${gz}`;
+    if (key === focusKey) return;
+    focusKey = key;
     sun.target.position.set(gx, gy, gz);
     sun.position.set(gx, gy, gz).addScaledVector(sunDir, 300);
     sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+    if (window.__renderer?.shadowMap) window.__renderer.shadowMap.needsUpdate = true;
   };
 
   // ---------- trees ----------
-  const crownGeo = new THREE.IcosahedronGeometry(1, 1);
-  {
-    const p = crownGeo.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      const k = 1 + .22 * (Math.sin(x * 5.3 + y * 3.1) * Math.cos(z * 4.7 - y * 2.3));
-      p.setXYZ(i, x * k, y * k, z * k);
-    }
-    crownGeo.computeVertexNormals();
-  }
-  const trunkGeo = new THREE.CylinderGeometry(.22, .38, 1, 6); trunkGeo.translate(0, .5, 0);
-  const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3a2e24, roughness: 1 });
-
+  // M2 env: tree meshes (GLB LODs + procedural far tier / fallback) live in env.js; here only the placement.
+  const dm = new THREE.Object3D(), col = new THREE.Color();
   const trees = []; // {x,z,s}
-  const target0 = new THREE.Vector2(T.x, T.z);
   const okSpot = (x, z) => {
+    if (pondE(x, z) < POND.r + 7) return false;                       // pond + shore
+    if (Math.hypot(x - FUEL.x, z - FUEL.z) < 13) return false;       // fuel point
     if (Math.abs(x) > HALF - 5 || Math.abs(z) > HALF - 5) return false;
     if (roadDist(x, z) < 7) return false;
     if (Math.abs(z) < 8 || Math.abs(z - WORLD.FENCE_Z) < 4) return false;
-    if (Math.hypot(x - T.x, z - T.z) < 15) return false;
+    if (Math.hypot(x - T.x, z - T.z) < 24) return false; // M1.4: khoảng trống để orbit 75 m nhìn thấy xe
     if (inFrontline(x, z) && (Math.floor(x) * 7 + Math.floor(z) * 13) % 25 !== 0) return false;
     if (Math.abs(x - T.x) < 5 && z > T.z - 60 && z < T.z + 20) return false;
     return true;
@@ -236,64 +357,113 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   const wood = low ? 30 : 50; // cụm nhỏ, xe nằm ở bìa phía nhà (z lớn hơn) của cụm
   let w = 0; tries = 0;
   while (w < wood && tries++ < 20000) {
-    const a = R() * 6.283, d = 15 + Math.sqrt(R()) * 75;
+    const a = R() * 6.283, d = 24 + Math.sqrt(R()) * 70;
     const x = T.x + Math.cos(a) * d, z = T.z + Math.sin(a) * d;
     if (!okSpot(x, z)) continue;
     if (z > T.z + 8) continue; // bìa cụm: phía biên/nhà để trống
     trees.push({ x, z, s: R.range(.9, 1.7) }); w++;
   }
-  const nT = trees.length;
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, nT);
-  const cA = new THREE.InstancedMesh(crownGeo, crownMat, nT);
-  const cB = new THREE.InstancedMesh(crownGeo, crownMat, nT);
-  const dm = new THREE.Object3D(), col = new THREE.Color();
-  trees.forEach((t, i) => {
-    const y = heightAt(t.x, t.z) - .2, s = t.s, rot = R() * 6.28;
-    dm.rotation.set(0, rot, 0);
-    dm.position.set(t.x, y, t.z); dm.scale.set(s, 5.5 * s, s); dm.updateMatrix(); trunks.setMatrixAt(i, dm.matrix);
-    dm.position.set(t.x, y + 5.2 * s, t.z); dm.scale.set(3.1 * s, 2.7 * s, 3.1 * s); dm.updateMatrix(); cA.setMatrixAt(i, dm.matrix);
-    dm.position.set(t.x + R.range(-.4, .4), y + 7.6 * s, t.z + R.range(-.4, .4)); dm.scale.set(2.1 * s, 2 * s, 2.1 * s); dm.updateMatrix(); cB.setMatrixAt(i, dm.matrix);
-    col.setHSL(R.range(.18, .27), R.range(.3, .5), R.range(.1, .19));
-    cA.setColorAt(i, col); cB.setColorAt(i, col.offsetHSL(0, 0, .02));
-  });
-  for (const m of [trunks, cA, cB]) {
-    m.castShadow = !low; m.receiveShadow = true; m.frustumCulled = false;
-    tag(m, THERMAL.TREE); scene.add(m);
+  // M1.4: dải rừng tiếp cận phía địch — drone mở màn bay thấp, nhanh trên tán rừng này; chừa khoảng trống quanh xe
+  const band = low ? 450 : 1100;
+  let b = 0; tries = 0;
+  while (b < band && tries++ < 60000) {
+    const x = R.range(-200, 560), z = R.range(-230, -12);
+    const n = N2.fbm(x / 90 + 7, z / 90 + 3, 3);
+    if (n < .26 || R() > (n - .16) * 2.6) continue;
+    if (!okSpot(x, z)) continue;
+    trees.push({ x, z, s: R.range(.85, 1.6) }); b++;
   }
-  trunks.name = 'trunks'; cA.name = 'crownsA'; cB.name = 'crownsB';
-
-  // cây trùm lên xe tăng
+  // M2.4: "flying low over a forest" — dense canopy under the whole ingress flight line (z = TARGET.z + INGRESS_START.dz, x from
+  // the start to the contact point) and ~60 m to either side, thinning out with distance from the line. A minimum spacing keeps
+  // crowns from piling on top of each other; okSpot keeps the tank clearing / road / pond / front line free.
+  {
+    const lineZ = WORLD.TARGET.z + FLIGHT.INGRESS_START.dz, x0 = WORLD.TARGET.x + FLIGHT.INGRESS_START.dx - 40, x1 = WORLD.TARGET.x - 30;
+    const cell = 6, minD = 5.2, grid = new Map();
+    const key = (x, z) => Math.floor(x / cell) * 4096 + Math.floor(z / cell);
+    const addG = (x, z) => { const kk = key(x, z); (grid.get(kk) || grid.set(kk, []).get(kk)).push(x, z); };
+    for (const t of trees) addG(t.x, t.z);
+    const near = (x, z) => {
+      const cx = Math.floor(x / cell), cz = Math.floor(z / cell);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const a = grid.get((cx + i) * 4096 + cz + j); if (!a) continue;
+        for (let q = 0; q < a.length; q += 2) if (Math.hypot(a[q] - x, a[q + 1] - z) < minD) return true;
+      }
+      return false;
+    };
+    const dense = low ? 900 : 3600;
+    let k = 0; tries = 0;
+    while (k < dense && tries++ < 200000) {
+      const x = R.range(x0, x1), z = lineZ + R.range(-1, 1) * 80;
+      if (R() > Math.exp(-Math.abs(z - lineZ) / 75)) continue;               // thin out towards the edges of the strip
+      const n = N2.fbm(x / 70 + 31, z / 70 + 17, 3);
+      if (n < .2) continue;                                                   // leave natural glades
+      if (!okSpot(x, z) || near(x, z)) continue;
+      addG(x, z);
+      trees.push({ x, z, s: R.range(.8, 1.55) }); k++;
+    }
+  }
+  // M2 env: the two canopy trees at the tank nose are gone (they hid TRACKS/TURRET in the photo pass).
+  // Trees near the tank are additionally height-limited in env.js so no crown crosses the orbit line of sight.
   const canopy = [];
-  const over = [[-4.6, -1.2, 1.15], [4.8, -.5, 1.2], [-4.4, 3.2, 1.0], [4.7, 3.4, 1.05], [.6, -5.3, 1.2], [-5.2, -5.2, 1.0]];
-  over.forEach(([ox, oz, s], i) => {
-    const x = T.x + ox, z = T.z + oz;
-    const trunkH = 5.4;
-    const tr = new THREE.Mesh(trunkGeo, trunkMat);
-    tr.position.set(x, ty - .2, z); tr.scale.set(1.2 * s, trunkH, 1.2 * s);
-    const cr = new THREE.Mesh(crownGeo, crownMat.clone());
-    cr.material.color.setHSL(.2 + R() * .05, .4, .13 + R() * .04);
-    cr.position.set(x - ox * .35, ty + 6.3, z - oz * .35);
-    cr.scale.set(4.8 * s, 2.9 * s, 4.8 * s); cr.rotation.y = R() * 6;
-    const cr2 = new THREE.Mesh(crownGeo, cr.material);
-    cr2.position.set(x - ox * .7, ty + 8.4, z - oz * .7);
-    cr2.scale.set(3.2 * s, 2.3 * s, 3.2 * s);
-    for (const m of [tr, cr, cr2]) { m.castShadow = m.receiveShadow = !low; tag(m, THERMAL.TREE); scene.add(m); canopy.push(m); }
+
+  // ---------- terrain PBR splat (needs the tree list for the forest-floor density) ----------
+  const splat = (() => {
+    if (!assets) return null;
+    try {
+      const ctrl = buildControlMap({ SIZE: WORLD.SIZE, roadDist, pondE, POND, FUEL, T, trees, N2, pondMud, res: low ? 768 : 1024 });
+      return createTerrainMaterial(assets, ctrl, WORLD.SIZE, POND);
+    } catch (e) { console.warn('[terrain] PBR splat failed, vertex-colour terrain:', e); return null; }
+  })();
+  if (splat) { terrain.material = splat.material; pondTerrain.material = splat.material; }
+
+  // okProp: ground clutter (rocks, ferns, shrubs...) -- nothing within 9 m of the tank, on roads, tracks, pond water, front line.
+  const okProp = (x, z) => {
+    if (Math.abs(x) > HALF - 5 || Math.abs(z) > HALF - 5) return false;
+    if (roadDist(x, z) < 5.5) return false;
+    if (Math.abs(z) < 6 || Math.abs(z - WORLD.FENCE_Z) < 3) return false;
+    if (Math.hypot(x - T.x, z - T.z) < 9) return false;
+    if (inFrontline(x, z, 8)) return false;
+    if (Math.abs(x - T.x) < 6 && z > T.z - 62 && z < T.z + 20) return false; // road + track marks lane
+    if (pondE(x, z) < POND.r + 3) return false;
+    if (Math.hypot(x - FUEL.x, z - FUEL.z) < 11) return false;
+    return true;
+  };
+  const env = buildEnvironment({
+    scene, assets: typeof window !== 'undefined' ? window.__assets : null, heightAt, R, N2, T, trees, okProp, roadDist,
+    pond: { ...pond }, fuel: FUEL, low,
   });
 
-  // ---------- rocks ----------
-  const rockN = low ? 120 : 260;
-  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0x77705f, roughness: 1, flatShading: true }), rockN);
-  for (let i = 0; i < rockN; i++) {
-    let x, z, k = 0;
-    do { x = R.range(-HALF, HALF); z = R.range(-HALF, HALF); if (i < 60) { x = T.x + R.range(-60, 60); z = T.z + R.range(-60, 60); } }
-    while (!okSpot(x, z) && k++ < 20);
-    const s = R.range(.4, 1.8);
-    dm.position.set(x, heightAt(x, z) + s * .2, z);
-    dm.rotation.set(R() * 3, R() * 3, R() * 3); dm.scale.set(s * R.range(1, 1.6), s * .7, s); dm.updateMatrix();
-    rocks.setMatrixAt(i, dm.matrix);
+  // reflection pass: only trees + reeds (+ terrain / tank / fences); props, ferns, shrubs, logs are skipped
+  // + the camera-relative near tree LODs (L0 < 40 m, L1 < 100 m from the camera) when the camera is far from the pond: those trees are
+  // behind the mirror camera, not in the reflection.
+  // Also hidden: the front line (trenches, bunkers, craters), border posts / fence, grass tuft field.
+  const reflHide = [];
+  water.setReflectionHide((dist) => {
+    if (!reflHide.length) reflHide.push(frontline.group, bp, fp, wire, grass, tufts.mesh, dust, farGround);
+    return reflHide.concat(env.group.children.filter((m) => {
+      if (!m.isMesh) return false;
+      const t = /^trees\d+_L(\d)_/.exec(m.name);
+      if (t) return (t[1] === '0' && dist > 70) || (t[1] === '1' && dist > 140);
+      return !/^reeds/.test(m.name);
+    }));
+  });
+
+  // ---------- rocks (procedural fallback only: used when the Poly Haven rock models are missing) ----------
+  if (!env.hasProps) {
+    const rockN = low ? 120 : 260;
+    const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0x77705f, roughness: 1, flatShading: true }), rockN);
+    for (let i = 0; i < rockN; i++) {
+      let x, z, k = 0;
+      do { x = R.range(-HALF, HALF); z = R.range(-HALF, HALF); if (i < 60) { x = T.x + R.range(-60, 60); z = T.z + R.range(-60, 60); } }
+      while (!okSpot(x, z) && k++ < 20);
+      const s = R.range(.4, 1.8);
+      dm.position.set(x, heightAt(x, z) + s * .2, z);
+      dm.rotation.set(R() * 3, R() * 3, R() * 3); dm.scale.set(s * R.range(1, 1.6), s * .7, s); dm.updateMatrix();
+      rocks.setMatrixAt(i, dm.matrix);
+    }
+    rocks.castShadow = !low; rocks.receiveShadow = true; rocks.frustumCulled = false; rocks.name = 'rocks';
+    tag(rocks, THERMAL.ROCK); scene.add(rocks);
   }
-  rocks.castShadow = !low; rocks.receiveShadow = true; rocks.frustumCulled = false; rocks.name = 'rocks';
-  tag(rocks, THERMAL.ROCK); scene.add(rocks);
 
   // ---------- border posts + fence ----------
   const concrete = new THREE.MeshStandardMaterial({ color: 0xa9a699, roughness: .9 });
@@ -321,7 +491,7 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   const frontline = buildFrontline({ THREE, scene, heightAt, rng: rng(seed + 501), quality });
 
   // ---------- tank ----------
-  const tk = buildTank(seed);
+  const tk = buildTank(seed, typeof window !== 'undefined' ? window.__assets : null);
   tk.root.position.copy(tpos);
   tk.root.rotation.y = 0.0;
   scene.add(tk.root);
@@ -344,13 +514,23 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
 
   setFocus(center);
 
+  // ---------- near-camera grass tufts (LOD: camera-relative field, refilled with the env LOD) ----------
+  const tufts = createTufts({ heightAt, ok: (x, z) => okProp(x, z) && roadDist(x, z) > 3.2 && pondE(x, z) > POND.r + 1.2, vn: N2.vn, low });
+  tag(tufts.mesh, THERMAL.TREE); scene.add(tufts.mesh);
+  const updateLOD = (cam, force) => { const r = env.updateLOD(cam, force); if (r) tufts.rebuild(cam); return r; };
+
   const update = (dt, t) => {
     grass.userData.update?.(dt, t);
     drone.userData.update?.(dt, t);
+    env.update(dt, t);
   };
 
   return {
-    scene, heightAt, update, drone, setFocus, frontline,
+    scene, heightAt, update, drone, setFocus, frontline, setIR,
+    lighting: hl ? { sun: hl.sunDir.toArray().map((v) => +v.toFixed(3)), sunEl: +(hl.sunEl * 57.2958).toFixed(1), skyE: +hl.skyE.toFixed(3), sunIntensity: +sunIntensity.toFixed(2), horizon: hl.horizon.getHexString(), rotY: +hl.rotY.toFixed(3) } : null,
+    waterStats: water.stats, terrainPBR: !!splat,
+    pond, fuelPoint: { ...FUEL, y: heightAt(FUEL.x, FUEL.z) },
+    updateLOD, envStats: () => ({ ...env.stats(), ...tufts.stats() }), sunDir: sunDir.clone(), sunColor: sunColor.clone(),
     target: {
       root: tk.root, position: tpos, center, size: tk.size, parts: tk.parts, meshes: tk.meshes,
       canopy, rear,

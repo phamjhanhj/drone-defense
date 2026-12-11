@@ -2,27 +2,27 @@ import * as THREE from 'three';
 import { ATR, FLIGHT, TIMING, THERMAL, WORLD, q } from '../config.js';
 
 /**
- * State machine B0…DEBRIEF (GDD §6, sửa theo Q16–Q18).
+ * State machine M1.4: TITLE → INGRESS (bay nhanh, thấp trên rừng) → CONTACT (thấy tháp pháo) → TURN (vòng lại)
+ * → SCAN_3D → SCAN_IR → PHOTO (chụp 6 bộ phận) → CLASSIFIED → REVIEW (duyệt lại 6 ảnh, phát hiện vết nứt) → B7 / B7_HOLD / B7_ALERT → DEBRIEF.
  * Mọi chuỗi hiển thị: tiếng Anh. Không thoại/phụ đề.
  */
 export function createFlow({ world, rig, hud, sfx, sensors, params }) {
-  // M1.3: bỏ LIDAR và x-ray khỏi game (chỉ còn 3D từ xa + nhiệt)
   const { scan3d, ir } = sensors;
   const T = world.target;
   const C = T.center.clone();
   const tankBox = new THREE.Box3().setFromObject(T.root);
-  const PATROL_Z = FLIGHT.PATROL_Z; // tuyến bay ngang qua tiền tuyến phe nhà (world/frontline.js)
 
   const g = {
     state: null, st: 0, time: 0, clockStart: TIMING.CLOCK_START,
     mode: 'EO', scanning: false, paused: false,
     bat: 84,
-    s3d: 0, sld: 0, sir: 0, template: false, mbtLocked: null, crew: null,
-    approachBy: null, holds: 0, monitors: 0, scans: 0, closest: Infinity,
-    crewTime: null, alertTime: null,
+    s3d: 0, sld: 0, sir: 0, template: false, mbtLocked: null,
+    monitors: 0, scans: 0, photos: 0, closest: Infinity,
+    defectConf: null, defectTime: null, defectPhotoIdx: null, defectMarked: false,
+    alertTime: null, hatchSeen: false, snapQueue: [],
     orbit: null, curve: null,
     actions: [], prompt: null, onAction: null,
-    targetStyle: null,
+    targetStyle: null, snapReq: null,
   };
 
   // ---------- helpers ----------
@@ -32,19 +32,14 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
     const p = (n) => String(n).padStart(2, '0');
     return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
   };
-  const patrolPos = (x) => new THREE.Vector3(x, Math.max(world.heightAt(x, PATROL_Z), 20) + FLIGHT.PATROL_ALT, PATROL_Z);
-  const detectX = (() => { // x đầu tiên trên tuyến tuần tra có slant range ≤ DETECT_RANGE
-    for (let x = -790; x < WORLD.TARGET.x; x += 2) if (patrolPos(x).distanceTo(C) <= FLIGHT.DETECT_RANGE) return x;
-    return WORLD.TARGET.x - 600;
-  })();
-  // B0 kéo dài B0_TIME giây; intro chase bắt đầu sớm hơn INTRO_TIME giây (vẫn trong terrain ±800)
-  const PATROL_X0 = Math.max(-760 + FLIGHT.PATROL_SPEED * FLIGHT.INTRO_TIME, detectX - FLIGHT.PATROL_SPEED * FLIGHT.B0_TIME);
-  const INTRO_X0 = PATROL_X0 - FLIGHT.PATROL_SPEED * FLIGHT.INTRO_TIME;
+  // tuyến bay mở màn: thẳng theo +X, lệch ngang so với xe, bám độ cao trên mặt đất (làm mượt)
+  const S0 = new THREE.Vector3(WORLD.TARGET.x + FLIGHT.INGRESS_START.dx, 0, WORLD.TARGET.z + FLIGHT.INGRESS_START.dz);
+  const groundAhead = (x, z) => Math.max(world.heightAt(x, z), world.heightAt(x + 25, z), world.heightAt(x + 50, z));
+  const ingressPos = (x) => new THREE.Vector3(x, groundAhead(x, S0.z) + FLIGHT.INGRESS_ALT, S0.z);
   const confMBT = () => {
     if (g.mbtLocked != null) return g.mbtLocked;
     return ATR.BASE + ATR.W3D * g.s3d + ATR.WLD * g.sld + ATR.WIR * g.sir + (g.template ? ATR.TEMPLATE_BONUS : 0);
   };
-  const confEst = () => Math.max(confMBT(), ATR.BASE + ATR.EST_FACTOR * (ATR.W3D + ATR.WLD + ATR.WIR) * q(range()));
   const tApp = (tempC, d) => THERMAL.T_AMBIENT + (tempC - THERMAL.T_AMBIENT) * Math.exp(-d / THERMAL.TAU);
   const fmt = (v) => v.toFixed(2);
   const log = (src, text) => hud.log(src, text);
@@ -69,13 +64,14 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
     const s = states[id];
     if (!s) throw new Error(`unknown state ${id}`);
     g.state = id; g.st = 0;
-    if (params.view === 'fpv' && !g.fpvApplied && playable()) { g.fpvApplied = true; rig.setView('FPV'); }
+    // Mặc định FPV; `?view=third` để vào góc nhìn thứ ba.
+    if (params.view !== 'third' && !g.fpvApplied && playable()) { g.fpvApplied = true; rig.setView('FPV'); }
     (window.__trace ||= []).push(id);
     if (params.autoplay) document.title = `TRACE ${window.__trace.join('>')}`;
     s.enter && s.enter();
   }
 
-  const playable = () => !['TITLE', 'INTRO', 'DEBRIEF'].includes(g.state);
+  const playable = () => !['TITLE', 'DEBRIEF'].includes(g.state);
   function toggleView() {
     if (!playable() || g.paused) return;
     rig.setView(rig.view === 'FPV' ? 'THIRD' : 'FPV');
@@ -90,25 +86,38 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
   function restart() { location.href = location.pathname + (params.fast ? '?fast=1' : ''); }
 
   // ---------- flight helpers ----------
-  // R là slant range mong muốn tới tâm mục tiêu (GDD dùng khoảng cách nghiêng) → đổi ra bán kính ngang.
+  // R là slant range mong muốn tới tâm mục tiêu → đổi ra bán kính ngang.
   const horiz = (R, alt) => Math.sqrt(Math.max(1, R * R - alt * alt));
-  function initOrbit(R, alt, degPerS) {
+  const ORBIT_RH = horiz(FLIGHT.ORBIT_R, FLIGHT.ORBIT_ALT);
+  const ORBIT_W = FLIGHT.ORBIT_DEG_S * Math.PI / 180;
+  const ORBIT_V = ORBIT_RH * ORBIT_W; // tốc độ dài trên orbit
+  const ENTRY_A = 50 * Math.PI / 180; // điểm nhập orbit: phía trước-phải xe, bay theo chiều góc tăng
+  const orbitPoint = (a) => {
+    const x = C.x + Math.cos(a) * ORBIT_RH, z = C.z + Math.sin(a) * ORBIT_RH;
+    return new THREE.Vector3(x, Math.max(world.heightAt(x, z), C.y - 1.5) + FLIGHT.ORBIT_ALT, z);
+  };
+  function initOrbit() {
     const dx = rig.pos.x - C.x, dz = rig.pos.z - C.z;
-    g.orbit = { a: Math.atan2(dz, dx), r: Math.hypot(dx, dz), R: horiz(R, alt), y: rig.pos.y, alt, w: degPerS * Math.PI / 180 };
+    g.orbit = { a: Math.atan2(dz, dx), r: Math.hypot(dx, dz), R: ORBIT_RH, y: rig.pos.y, alt: FLIGHT.ORBIT_ALT, w: ORBIT_W };
   }
   function flyOrbit(dt) {
     const o = g.orbit; if (!o) return;
     o.a += o.w * dt;
-    o.r += (o.R - o.r) * (1 - Math.exp(-dt * 0.4));
+    o.r += (o.R - o.r) * (1 - Math.exp(-dt * 0.8));
     const x = C.x + Math.cos(o.a) * o.r, z = C.z + Math.sin(o.a) * o.r;
     const yT = world.heightAt(x, z) + o.alt;
-    o.y += (Math.max(yT, C.y + o.alt) - o.y) * (1 - Math.exp(-dt * 0.5));
+    o.y += (Math.max(yT, C.y + o.alt) - o.y) * (1 - Math.exp(-dt * 0.8));
     rig.setDronePos(new THREE.Vector3(x, o.y, z));
   }
-  function nearRearPoint() { // vị trí cuối B4: phía sau-bên xe (mũi xe hướng +Z)
-    const ang = Math.atan2(-0.8, -0.6), r = horiz(FLIGHT.NEAR_ORBIT_R, FLIGHT.NEAR_ALT);
-    const x = C.x + Math.cos(ang) * r, z = C.z + Math.sin(ang) * r;
-    return new THREE.Vector3(x, world.heightAt(x, z) + FLIGHT.NEAR_ALT, z);
+  const contactEndX = C.x + FLIGHT.CONTACT_PASS_DX;
+  function buildTurn(p0) {
+    // lướt qua bên hông xe → vượt quá → bẻ lái gắt quay lại → nhập orbit (chiều góc tăng)
+    const y0 = p0.y, yE = orbitPoint(ENTRY_A).y;
+    const pt = (dx, dz, k) => {
+      const x = C.x + dx, z = C.z + dz;
+      return new THREE.Vector3(x, Math.max(world.heightAt(x, z) + FLIGHT.ORBIT_ALT, THREE.MathUtils.lerp(y0, yE, k)), z);
+    };
+    return new THREE.CatmullRomCurve3([p0, pt(55, FLIGHT.INGRESS_START.dz - 5, 0.3), pt(105, 0, 0.6), orbitPoint(ENTRY_A)], false, 'centripetal');
   }
 
   // ---------- HUD target box ----------
@@ -134,26 +143,110 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
     if (v.z > 1) return null;
     return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight };
   }
-  const partCenter = (name) => {
+  // side (optional ±1): only proxies tagged with that vehicle side (x sign); untagged parts (e.g. the crack decal) always count
+  const partBox = (names, side = 0) => {
     const b = new THREE.Box3();
-    for (const m of T.parts[name] || []) b.expandByObject(m);
+    for (const n of [].concat(names)) for (const m of T.parts[n] || []) if (!side || !m.userData.side || m.userData.side === side) b.expandByObject(m);
+    return b;
+  };
+  const partCenter = (name) => {
+    const b = partBox(name);
     return b.isEmpty() ? T.rear.clone() : b.getCenter(new THREE.Vector3());
   };
-  const enginePt = partCenter('engine_deck'), exhaustPt = partCenter('exhaust');
+  const enginePt = partCenter('engine_deck');
+  // M1.5: mark vết nứt cho ảnh TRACKS (tâm + 8 góc bbox, toạ độ thế giới)
+  const crackMark = () => {
+    const b = partBox('crack');
+    const cs = [];
+    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) cs.push(new THREE.Vector3(x, y, z));
+    return { center: b.getCenter(new THREE.Vector3()), corners: cs };
+  };
+  const defectConfAt = (d) => Math.min(0.99, ATR.DEFECT_BASE + ATR.DEFECT_W * q(d));
 
-  // ---------- scan helper (dùng chung B2/B5) ----------
-  function runScan(kind, onDone) {
+  // ---------- chụp ảnh bộ phận (PHOTO) ----------
+  // az: góc phương vị quanh xe (rad, x=cos, z=sin; mũi xe +Z ⇒ 90° = trước, 270° = sau)
+  const SHOTS = [
+    // TRACKS: the vehicle's LEFT side = +X (hull faces +Z) → az 0° (orbit point on +X); the crack decal lives there
+    { id: 'tracks', name: 'TRACKS', parts: ['running_gear', 'crack'], side: 1, az: 0, text: 'RUNNING GEAR, FRESH MUD', defect: true },
+    { id: 'engine', name: 'ENGINE DECK', parts: ['engine_deck', 'exhaust'], az: 245, text: 'GRILLE WARM, RECENTLY RUN' },
+    { id: 'hatch', name: 'HATCH', parts: ['hatch'], az: 295, text: 'COMMANDER HATCH OPEN' },
+    { id: 'mg', name: 'ROOF MG', parts: ['mg'], az: 340, text: 'MOUNTED, NO OPERATOR VISIBLE' },
+    { id: 'turret', name: 'TURRET', parts: ['turret'], az: 30, text: "12 O'CLOCK, PARTIAL NET COVER" },
+    { id: 'gun', name: 'MAIN GUN', parts: ['barrel'], az: 80, text: 'MUZZLE COVER OFF, FACING BORDER' },
+  ].map((s) => {
+    const box = partBox(s.parts, s.side);
+    const size = box.getSize(new THREE.Vector3());
+    // single-side shot: the box is a thin slab (x ≈ 0.4 m) → its diagonal is ≈ the visible length; keep the frame tight on the wheels
+    return { ...s, box, center: box.getCenter(new THREE.Vector3()), size: Math.max(1.2, s.side ? Math.hypot(size.y, size.z) * 0.8 : size.length()) };
+  });
+  const REV = { SCAN: 0.9, STAMP: 0.25, ZOOM: 1, HOLD: 2 }; // giây
+  const AIM_LEAD = 14 * Math.PI / 180; // bắt đầu ngắm trước góc chụp
+  function compRows() {
+    return SHOTS.map((s) => ({ name: s.name, state: s.state || 'pending', text: s.text }));
+  }
+  function startPhotoPass() {
+    const a0 = g.orbit.a + AIM_LEAD + 0.05;
+    for (const s of SHOTS) {
+      let a = s.az * Math.PI / 180;
+      while (a < a0) a += Math.PI * 2;
+      while (a > a0 + Math.PI * 2) a -= Math.PI * 2;
+      Object.assign(s, { at: a, state: 'pending', phase: 0, t: 0 });
+    }
+    g.shotOrder = [...SHOTS].sort((p, q2) => p.at - q2.at);
+    g.shotIdx = 0;
+    hud.showComponents(compRows());
+  }
+  function tickPhotos(dt) {
+    const s = g.shotOrder[g.shotIdx]; if (!s) return true;
+    const a = g.orbit.a;
+    if (s.phase === 0 && a >= s.at - AIM_LEAD) {
+      s.phase = 1; s.t = 0;
+      rig.aimAt(s.center, 5);
+      sfx.beep(1500, 0.04, 'sine', 0.04);
+    } else if (s.phase === 1) {
+      s.t += dt;
+      if (a >= s.at && s.t >= FLIGHT.SHOT_SETTLE) {
+        s.phase = 2; s.t = 0; s.state = 'analyzing'; g.photos++;
+        if (s.defect) s.defectConf = defectConfAt(range());
+        g.snapReq = { center: s.center.clone(), size: s.size, label: s.name, marks: s.defect ? [crackMark()] : undefined };
+        hud.flash(); sfx.shutter();
+        hud.showComponents(compRows());
+      }
+    } else if (s.phase === 2) {
+      s.t += dt;
+      if (s.t >= FLIGHT.SHOT_ANALYZE) {
+        s.phase = 3; s.state = 'done';
+        hud.showComponents(compRows());
+        log('EO', `IMG ${String(g.photos).padStart(2, '0')} ${s.name} — ${s.text}`);
+        sfx.beep(990, 0.05, 'sine', 0.04);
+        if (s.id === 'hatch') g.hatchSeen = true;
+        if (!g.template && ['turret', 'gun'].every((id) => SHOTS.find((x) => x.id === id).state === 'done')) {
+          g.template = true;
+          log('ATR', `TEMPLATE MATCH TURRET/GUN — MBT CONF ${fmt(confMBT())}`);
+        }
+        g.shotIdx++;
+        if (!g.shotOrder[g.shotIdx]) return true;
+      }
+    }
+    return false;
+  }
+  const activeShot = () => {
+    const s = g.shotOrder && g.shotOrder[g.shotIdx];
+    return s && s.phase >= 1 && s.phase <= 2 ? s : null;
+  };
+
+  // ---------- scan helpers ----------
+  function runScan(onDone) {
     g.scanning = true; g.scans++;
     const qv = q(range());
-    const name = '3D SCAN';
     sensors.scanP = 0;
-    scan3d.start(qv); g.mode = '3D'; ir.setEnabled(false); sfx.sweep(200, 900, 4.8);
+    scan3d.start(qv); g.mode = '3D'; ir.setEnabled(false); sfx.sweep(200, 900, 3);
     hud.flash();
-    g.scan = { kind, qv, name, done: false, onDone };
+    g.scan = { kind: '3d', qv, name: '3D SCAN', done: false, onDone };
     clearActions();
   }
-  function tickScan(dt) {
-    const s = g.scan; if (!s || s.done) return;
+  function tickScan() {
+    const s = g.scan; if (!s || s.kind !== '3d' || s.done) return;
     const p = sensors.scanP || 0;
     hud.setProgress(s.name, Math.min(1, p), `RANGE ${Math.round(range())}M · Q ${fmt(s.qv)}`);
     if (p >= 1) { s.done = true; g.scanning = false; hud.setProgress(null); s.onDone(s.qv); }
@@ -174,221 +267,153 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
   const states = {
     TITLE: {
       enter() {
-        rig.setDronePos(patrolPos(PATROL_X0)); rig.aimForward(); rig.snap();
+        g.x = S0.x;
+        rig.setDronePos(ingressPos(g.x)); rig.aimForward(); rig.snap();
         hud.setVisible(false);
-        hud.showTitle(() => { sfx.start(); hud.hideTitle(); go('INTRO'); });
-      },
-      update(dt) { rig.setDronePos(rig.pos.clone().add(new THREE.Vector3(3 * dt, 0, 0))); },
-    },
-    INTRO: {
-      enter() {
-        g.introDrone = world.drone; // drone đã nằm trong scene (rig quản lý)
-        hud.showIntroTitle(true);
-        sfx.setRotor(0.8); sfx.setWind(0.6);
-        g.introCam = true;
-      },
-      update(dt) {
-        const t = g.st / FLIGHT.INTRO_TIME;
-        const dp = patrolPos(INTRO_X0 + Math.min(g.st, FLIGHT.INTRO_TIME) * FLIGHT.PATROL_SPEED);
-        g.introDrone.position.copy(dp); rig.setDronePos(dp);
-        g.introDrone.rotation.set(-0.2, -Math.PI / 2, 0, 'YXZ');
-        g.introDrone.userData.update?.(dt, g.time);
-        // camera 3rd-person lia theo
-        const cam = rig.camera;
-        cam.position.copy(dp).add(new THREE.Vector3(-8 + t * 10, 2.5 - t * 1.5, 9 - t * 2));
-        cam.lookAt(dp.clone().add(new THREE.Vector3(1.5, -0.3, 0)));
-        cam.fov = 42; cam.updateProjectionMatrix();
-        if (g.st >= FLIGHT.INTRO_TIME) {
-          g.introCam = false; rig.snap();
-          hud.showIntroTitle(false);
-          hud.flash(); sfx.beep(1320, 0.1, 'sine', 0.06); sfx.beep(1760, 0.12, 'sine', 0.06, 0.12);
-          go('B0');
-        }
-      },
-      skip() { g.st = FLIGHT.INTRO_TIME; },
-    },
-    B0: {
-      enter() {
-        g.px = g.px ?? PATROL_X0;
-        hud.showIntroTitle(false);
-        rig.setDronePos(patrolPos(g.px)); rig.aimForward(2); rig.snap(); rig.setZoom(1, true); rig.setPan(false);
-        hud.setVisible(true);
-        sfx.setRotor(0.7); sfx.setWind(0.5);
-        log('SYS', 'LINK ESTABLISHED');
-        log('NAV', 'PATROL ROUTE 3 — WP 2/6');
-        log('ATR', 'SCAN ACTIVE — NO CONTACTS');
-        g.nextWp = g.px + 220; g.wp = 3;
-        setActions([{ id: 'hint', label: 'PATROL — NO ACTION', disabled: true }], null);
-      },
-      update(dt) {
-        g.px += FLIGHT.PATROL_SPEED * dt;
-        rig.setDronePos(patrolPos(g.px));
-        if (g.px > g.nextWp && g.wp <= 6) { log('NAV', `WP ${g.wp}/6 REACHED`); sfx.beep(990, 0.05, 'sine', 0.04); g.wp++; g.nextWp += 220; }
-        if (range() <= FLIGHT.DETECT_RANGE) go('B1');
+        hud.showTitle(() => { sfx.start(); hud.hideTitle(); go('INGRESS'); });
       },
     },
-    B1: {
+    INGRESS: {
+      // vào thẳng lúc đang bay nhanh, thấp trên tán rừng — không còn intro/tuần tra
       enter() {
-        // M1.2: bbox hiện ngay, KHÔNG zoom; ~4 s sau camera mới chuyển khung về mục tiêu rồi mới cho quét
-        g.v = FLIGHT.PATROL_SPEED; g.framed = false;
-        sfx.anomaly(); sfx.setWind(0.7);
-        log('ATR', `ANOMALY DETECTED OBJ-01 RNG ${Math.round(range())}M`);
-        g.targetStyle = { label: 'OBJ-01 UNKNOWN', color: 'yellow', blink: true };
+        g.x = g.x ?? S0.x;
+        rig.setDronePos(ingressPos(g.x)); rig.aimForward(4); rig.setShake(1.8);
+        hud.setVisible(true); hud.flash();
+        sfx.setRotor(1); sfx.setWind(0.9);
+        sfx.beep(1320, 0.1, 'sine', 0.06); sfx.beep(1760, 0.12, 'sine', 0.06, 0.12);
+        log('SYS', 'LINK OK — KESTREL-3');
+        log('NAV', `LOW-LEVEL TRANSIT ${FLIGHT.INGRESS_SPEED} M/S · AGL ${FLIGHT.INGRESS_ALT}M`);
+        log('ATR', 'SCAN ACTIVE — FOREST CANOPY');
         clearActions();
       },
       update(dt) {
-        g.v = Math.max(0, g.v - FLIGHT.PATROL_SPEED / FLIGHT.B1_DECEL * dt);
-        g.px += g.v * dt; rig.setDronePos(patrolPos(g.px));
-        if (!g.framed && g.st >= FLIGHT.B1_FRAME_DELAY) {
-          g.framed = true;
-          rig.aimAt(C, 2.5);
-          log('ATR', `TRACKING OBJ-01 RNG ${Math.round(range())}M`); sfx.beep(990, 0.08, 'sine', 0.05);
-          setActions([{ id: 'scan3d', label: '[ 3D SCAN ]', key: 'SPACE', primary: true }], () => go('B2_3D'));
-        }
+        g.x += FLIGHT.INGRESS_SPEED * dt;
+        rig.setDronePos(ingressPos(g.x));
+        if (range() <= FLIGHT.DETECT_RANGE) go('CONTACT');
       },
     },
-    B2_3D: {
+    CONTACT: {
+      // bbox ngay khi thấy tháp pháo lấp ló; drone vẫn lao tới, lướt ngang qua xe
       enter() {
-        initOrbit(FLIGHT.FAR_ORBIT_R, rig.pos.y - world.heightAt(rig.pos.x, rig.pos.z), FLIGHT.FAR_ORBIT_DEG_S);
-        rig.setPan(true); g.targetStyle.blink = false;
-        runScan('3d', (qv) => {
-          g.s3d = qv;
-          log('3D', `RECON COMPLETE PTS ${((scan3d.stats?.points || 2100) / 1000).toFixed(1)}K SHAPE: LOW/ELONGATED CONF ${fmt(confMBT())}`);
-          setActions([{ id: 'ir', label: '[ THERMAL ]', key: 'SPACE', primary: true }], () => go('B2_IR'));
+        sfx.anomaly();
+        log('ATR', `ANOMALY OBJ-01 RNG ${Math.round(range())}M — TURRET-LIKE SHAPE UNDER CANOPY`);
+        g.targetStyle = { label: 'OBJ-01 UNKNOWN', color: 'yellow', blink: true };
+      },
+      update(dt) {
+        g.x += FLIGHT.INGRESS_SPEED * dt;
+        rig.setDronePos(ingressPos(g.x));
+        if (g.st > 0.4 && !rig.aiming) rig.aimAt(C, 3);
+        if (g.x >= contactEndX) go('TURN');
+      },
+    },
+    TURN: {
+      enter() {
+        g.curve = buildTurn(rig.pos.clone());
+        g.turnLen = g.curve.getLength(); g.turnS = 0;
+        rig.aimForward(5); // bẻ lái: mũi theo hướng bay → thấy drone nghiêng
+        log('NAV', `TURNING BACK — ORBIT OBJ-01 R${FLIGHT.ORBIT_R}M`);
+        sfx.sweep(300, 180, 1.2, 0.03);
+      },
+      update(dt) {
+        const u = g.turnS / g.turnLen;
+        const v = THREE.MathUtils.lerp(FLIGHT.INGRESS_SPEED, ORBIT_V, THREE.MathUtils.smoothstep(u, 0, 1));
+        g.turnS = Math.min(g.turnLen, g.turnS + v * dt);
+        rig.setDronePos(g.curve.getPointAt(g.turnS / g.turnLen));
+        if (u > 0.55 && !rig.aiming) rig.aimAt(C, 2.5);
+        if (g.turnS >= g.turnLen) { initOrbit(); rig.setShake(1); go('SCAN_3D'); }
+      },
+    },
+    SCAN_3D: {
+      enter() {
+        g.targetStyle.blink = false;
+        rig.aimAt(C, 3);
+        runScan((qv) => {
+          g.s3d = qv; g.targetStyle = { label: 'TRACKED VEH', color: 'yellow' };
+          log('3D', `RECON COMPLETE PTS ${((scan3d.stats?.points || 2100) / 1000).toFixed(1)}K SHAPE: TRACKED VEH CONF ${fmt(confMBT())}`);
+          go('SCAN_IR');
         });
       },
-      update(dt) { flyOrbit(dt); tickScan(dt); },
+      update(dt) { flyOrbit(dt); tickScan(); },
     },
-    B2_IR: {
+    SCAN_IR: {
       enter() {
         scan3d.clear(); g.mode = 'EO'; setMode('IR');
+        sfx.sweep(400, 1400, TIMING.IR_ANALYSIS, 0.03);
         timedAnalysis('THERMAL', TIMING.IR_ANALYSIS, (qv) => {
-          g.sir = qv;
-          log('IR', `THERMAL PEAK ${Math.round(tApp(THERMAL.TANK.engine_deck, range()))}°C DIFFUSE`);
-          go('B2_RESULT');
+          g.sir = qv; g.targetStyle = { label: 'PROBABLE MBT', color: 'yellow' };
+          log('IR', `ENGINE DECK ${Math.round(tApp(THERMAL.TANK.engine_deck, range()))}°C — PROBABLE MBT CONF ${fmt(confMBT())}`);
+          go('PHOTO');
         });
       },
       update(dt) { flyOrbit(dt); tickAnalysis(dt); },
     },
-    B2_RESULT: {
+    PHOTO: {
       enter() {
-        const c = ATR.CANDIDATES_FAR.map(([k, v]) => [k, k === 'TRACKED VEH' ? fmt(confMBT()) : fmt(v)]);
-        hud.showResult({ title: 'CLASS: INCONCLUSIVE', rows: c });
-        log('ATR', `CLASS INCONCLUSIVE BEST ${fmt(ATR.CANDIDATES_FAR[0][1])}`);
-        sfx.beep(330, 0.25, 'triangle', 0.06);
-      },
-      update(dt) { flyOrbit(dt); if (g.st >= TIMING.RESULT_HOLD) go('B3'); },
-    },
-    B3: {
-      enter() {
-        setMode('EO'); rig.setPan(false); clearActions();
-        g.cd = TIMING.B3_TIMEOUT; g.lastTick = Math.ceil(g.cd);
-        prompt({
-          title: 'SIGNATURE WEAK — CLOSE IN TO VERIFY?',
-          detail: `BAT ${Math.round(g.bat)}% · EST. RANGE AFTER APPROACH ${FLIGHT.NEAR_ORBIT_R} M`,
-          buttons: [{ id: 'approach', label: '[ APPROACH ]', primary: true, key: 'SPACE' }, { id: 'hold', label: '[ HOLD ]', key: 'X' }],
-          countdown: { total: TIMING.B3_TIMEOUT, remaining: g.cd, label: `AUTO-APPROACH IN ${Math.ceil(g.cd)}s` },
-          dim: true,
-        }, (id) => {
-          prompt(null);
-          if (id === 'approach') { g.approachBy = 'OPERATOR'; log('OPR', 'APPROACH CONFIRMED'); go('B4'); }
-          else { g.holds++; go('B3_HOLD'); }
-        });
+        setMode('EO');
+        log('EO', 'COMPONENT PHOTO PASS — 6 TARGETS');
+        startPhotoPass();
       },
       update(dt) {
         flyOrbit(dt);
-        g.cd -= dt;
-        const s = Math.ceil(Math.max(0, g.cd));
-        if (s !== g.lastTick) { g.lastTick = s; sfx.tick(s <= 3); }
-        hud.updateCountdown(Math.max(0, g.cd), `AUTO-APPROACH IN ${s}s`);
-        if (g.cd <= 0) {
-          prompt(null); g.approachBy = 'AUTO (TIMEOUT)';
-          log('SYS', 'NO OPERATOR INPUT — AUTO-APPROACH'); sfx.beep(440, 0.3, 'square', 0.06);
-          go('B4');
-        }
+        if (tickPhotos(dt)) { rig.aimAt(C, 3); go('CLASSIFIED'); }
       },
     },
-    B3_HOLD: {
-      enter() { log('OPR', 'HOLD — OBSERVING'); rig.setPan(true); g.bat -= 1; },
-      update(dt) { flyOrbit(dt); if (g.st >= TIMING.B3_HOLD_TIME) go('B3'); },
-    },
-    B4: {
-      enter() {
-        hud.showResult(null); rig.setPan(false); rig.setZoom(2.5); rig.setShake(2);
-        sfx.setRotor(1); sfx.setWind(0.9);
-        const p0 = rig.pos.clone(), end = nearRearPoint();
-        const dir0 = new THREE.Vector3(p0.x - C.x, 0, p0.z - C.z).normalize();
-        const mid1 = C.clone().addScaledVector(dir0, 330); mid1.y = world.heightAt(mid1.x, mid1.z) + 60;
-        const side = new THREE.Vector3(-1, 0, 0);
-        const mid2 = C.clone().addScaledVector(side, 190); mid2.y = world.heightAt(mid2.x, mid2.z) + 50;
-        g.curve = new THREE.CatmullRomCurve3([p0, mid1, mid2, end], false, 'centripetal');
-        g.targetStyle = { label: 'OBJ-01 EST', color: 'yellow', blink: false, est: true };
-      },
-      update(dt) {
-        const u = Math.min(1, g.st / FLIGHT.APPROACH_TIME);
-        const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-        rig.setDronePos(g.curve.getPointAt(e));
-        rig.aimAt(C, 3);
-        g.bat -= dt * 0.08;
-        if (u >= 1) { rig.setShake(1); go('B5_IR'); }
-      },
-    },
-    B5_IR: {
-      // M1.3: tới gần thì TỰ quét nhiệt (không còn 3D x-ray / LIDAR). Ảnh nhiệt cận cảnh cho cả hình dạng
-      // (silhouette → phân loại MBT) lẫn hot spot (→ có người).
-      enter() {
-        initOrbit(FLIGHT.NEAR_ORBIT_R, FLIGHT.NEAR_ALT, FLIGHT.NEAR_ORBIT_DEG_S);
-        g.targetStyle = { label: 'OBJ-01 UNKNOWN', color: 'yellow' };
-        clearActions(); g.autoScan = false;
-        rig.aimAt(T.rear, 2);
-        log('ATR', `AUTO THERMAL SCAN AT ${Math.round(range())}M`);
-      },
-      update(dt) {
-        flyOrbit(dt);
-        if (!g.autoScan && g.st >= FLIGHT.B5_AUTOSCAN_DELAY) {
-          g.autoScan = true;
-          scan3d.clear(); g.mode = 'EO'; setMode('IR');
-          sfx.sweep(400, 1400, TIMING.IR_NEAR_ANALYSIS, 0.03);
-          timedAnalysis('THERMAL', TIMING.IR_NEAR_ANALYSIS, (qv) => {
-            g.sir = qv; g.s3d = Math.max(g.s3d, qv); // silhouette nhiệt cận cảnh thay cho quét hình dạng
-            const ta = tApp(THERMAL.TANK.engine_deck, range());
-            let c = ATR.CREW_BASE + ATR.CREW_W * Math.min(1, Math.max(0, (ta - THERMAL.T_AMBIENT) / ATR.CREW_DT)) * qv;
-            c += ATR.CREW_EXHAUST_BONUS;
-            g.crew = Math.min(0.99, c);
-            go('B5_CLASSIFIED');
-          });
-        }
-        tickAnalysis(dt);
-      },
-    },
-    B5_CLASSIFIED: {
+    CLASSIFIED: {
       enter() {
         g.mbtLocked = Math.min(0.99, confMBT());
         hud.setBanner(`CLASSIFIED: MAIN BATTLE TANK — CONF ${fmt(g.mbtLocked)}`, 'amber');
         g.targetStyle = { label: 'MBT', color: 'red' };
-        log('ATR', `THERMAL SILHOUETTE: HULL/TURRET/GUN — CLASSIFIED MBT CONF ${fmt(g.mbtLocked)}`); sfx.lock();
+        log('ATR', `CLASSIFIED MBT CONF ${fmt(g.mbtLocked)}`); sfx.lock();
       },
       update(dt) {
         flyOrbit(dt);
-        if (g.st >= TIMING.CLASSIFIED_HOLD) { hud.setBanner(null); go('B6_HOTSPOT'); }
+        if (g.st >= TIMING.CLASSIFIED_HOLD) { hud.setBanner(null); go('REVIEW'); }
       },
     },
-    B6_HOTSPOT: {
+    // M1.5: duyệt lại 6 ảnh đã chụp theo thứ tự chụp; ảnh TRACKS lộ vết nứt. Panel vẽ hoàn toàn theo state mỗi frame.
+    REVIEW: {
       enter() {
-        g.crewTime = g.time;
-        log('IR', `HOT SPOT ENGINE DECK ${THERMAL.TANK.engine_deck}°C / EXHAUST ${THERMAL.TANK.exhaust}°C`);
-        log('ATR', `ENGINE ACTIVE — LIKELY CREWED ${fmt(g.crew)}`);
-        hud.setConclusion(`ENGINE ACTIVE — ${g.crew >= 0.8 ? 'LIKELY' : 'POSSIBLY'} CREWED (${fmt(g.crew)})`);
-        sfx.hotspot(); g.showHot = true;
+        hud.showComponents(null); hud.setPartBox(null, '');
+        g.rv = { i: 0, t: 0, ready: false, detected: false };
+        log('ATR', 'IMAGE REVIEW — STRUCTURAL SCAN OF 6 FRAMES');
       },
-      update(dt) { flyOrbit(dt); if (g.st >= TIMING.HOTSPOT_HOLD) go('B7'); },
+      update(dt) {
+        flyOrbit(dt);
+        const rv = g.rv;
+        if (!rv.ready) { if (hud.photoCount() < SHOTS.length) return; rv.ready = true; }
+        const items = g.shotOrder;
+        const s = items[rv.i];
+        rv.t += dt;
+        const st = { idx: rv.i, total: items.length, photo: rv.i, scanP: Math.min(1, rv.t / REV.SCAN), result: null, zoomP: 0, label: s.name, conf: s.defectConf, time: g.time };
+        let dur;
+        if (s.defect) {
+          dur = REV.SCAN + REV.ZOOM + REV.HOLD;
+          if (rv.t >= REV.SCAN) {
+            if (!rv.detected) {
+              rv.detected = true;
+              g.defectConf = s.defectConf; g.defectTime = g.time; g.defectPhotoIdx = rv.i;
+              hud.setBanner('STRUCTURAL ANOMALY DETECTED', 'red'); sfx.defect();
+              log('ATR', `IMG ${String(rv.i + 1).padStart(2, '0')} ${s.name} — STRUCTURAL ANOMALY: HAIRLINE CRACK, L ROAD WHEEL ARM · CONF ${fmt(s.defectConf)}`);
+            }
+            st.result = 'defect'; st.zoomP = Math.min(1, (rv.t - REV.SCAN) / REV.ZOOM);
+          }
+        } else {
+          dur = REV.SCAN + REV.STAMP;
+          if (rv.t >= REV.SCAN) st.result = 'clear';
+        }
+        hud.showReview(st);
+        if (rv.t >= dur) {
+          rv.i++; rv.t = 0;
+          if (rv.i >= items.length) { hud.showReview(null); hud.setBanner(null); go('B7'); }
+        }
+      },
     },
     B7: {
       enter() {
-        rig.setPan(false); g.remind = 0;
+        g.remind = 0;
         prompt({
-          title: 'CREWED ARMOR CONFIRMED — RAISE ALERT?',
-          detail: `MBT ${fmt(g.mbtLocked)} · ENGINE ACTIVE — LIKELY CREWED ${fmt(g.crew)}`,
+          title: 'STRUCTURAL DEFECT FOUND — RAISE ALERT?',
+          detail: `MBT ${fmt(g.mbtLocked)} · DEFECT: HAIRLINE CRACK, L ROAD WHEEL ARM ${fmt(g.defectConf ?? 0)}`,
           buttons: [{ id: 'alert', label: '[ RAISE ALERT ]', primary: true, danger: true, key: 'SPACE' },
             { id: 'monitor', label: '[ CONTINUE MONITORING ]', key: 'X' }],
           countdown: null, dim: false,
@@ -403,7 +428,7 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
       },
     },
     B7_HOLD: {
-      enter() { log('OPR', 'CONTINUE MONITORING'); rig.setPan(true); },
+      enter() { log('OPR', 'CONTINUE MONITORING'); },
       update(dt) { flyOrbit(dt); if (g.st >= TIMING.B7_HOLD_TIME) go('B7'); },
     },
     B7_ALERT: {
@@ -417,9 +442,10 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
         hud.showReport([
           ['TIME', t], ['GRID', 'K74 4417 0855'],
           ['TYPE', `MAIN BATTLE TANK (CONF ${fmt(g.mbtLocked)})`],
-          ['STATUS', `ENGINE ACTIVE — LIKELY CREWED (${fmt(g.crew)})`],
+          ['DEFECT', `HAIRLINE CRACK, L ROAD WHEEL ARM (CONF ${fmt(g.defectConf ?? 0)})`],
           ['ACTIVITY', 'STATIONARY, CONCEALED UNDER CANOPY'],
-          ['SOURCE', 'KESTREL-3  EO/3D/LIDAR/IR'],
+          ['COMPONENTS', 'HATCH OPEN · ENGINE WARM · GUN UNCOVERED'],
+          ['SOURCE', `KESTREL-3 EO/3D/IR · ${g.photos} PHOTOS`],
           ['ALERT', `RAISED BY WARDEN ${t}`],
         ]);
       },
@@ -429,17 +455,16 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
       enter() {
         hud.fade(true, 1);
         setTimeout(() => {
-          hud.setAlarm(false); hud.setBanner(null); hud.showReport(null); hud.setVisible(false);
+          hud.setAlarm(false); hud.setBanner(null); hud.showReport(null); hud.clearPhotos(true); hud.setVisible(false);
           const mm = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
           hud.showDebrief([
-            ['MISSION TIME', mm(g.time)], ['SCANS RUN', String(g.scans)],
+            ['MISSION TIME', mm(g.time)], ['SCANS RUN', String(g.scans)], ['PHOTOS', String(g.photos)],
             ['CLOSEST RANGE', `${Math.round(g.closest)} M`],
             ['FINAL CLASS', `MBT ${fmt(g.mbtLocked ?? confMBT())}`],
-            ['CREW ASSESSMENT', `LIKELY ${fmt(g.crew ?? 0)}`],
-            ['APPROACH', g.approachBy || '—'], ['HOLDS', String(g.holds)],
+            ['DEFECT CONF', fmt(g.defectConf ?? 0)],
             ['MONITOR EXTENSIONS', String(g.monitors)],
             ['ALERT RAISED', g.alertTime != null
-              ? `${clockStr(g.clockStart + g.alertTime)} (+${mm(g.alertTime - (g.crewTime ?? g.alertTime))} AFTER CREW ASSESSMENT)` : '—'],
+              ? `${clockStr(g.clockStart + g.alertTime)} (+${mm(g.alertTime - (g.defectTime ?? g.alertTime))} AFTER DEFECT FOUND)` : '—'],
           ], restart);
           hud.fade(false, 0.6);
         }, 1000);
@@ -449,29 +474,42 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
   };
 
   // ---------- debug: nhảy thẳng vào một beat ----------
-  const ORDER = ['TITLE', 'INTRO', 'B0', 'B1', 'B2_3D', 'B2_IR', 'B2_RESULT', 'B3', 'B3_HOLD', 'B4',
-    'B5_IR', 'B5_CLASSIFIED', 'B6_HOTSPOT', 'B7', 'B7_HOLD', 'B7_ALERT', 'DEBRIEF'];
+  const ORDER = ['TITLE', 'INGRESS', 'CONTACT', 'TURN', 'SCAN_3D', 'SCAN_IR', 'PHOTO', 'CLASSIFIED', 'REVIEW',
+    'B7', 'B7_HOLD', 'B7_ALERT', 'DEBRIEF'];
   function warp(id) {
     const i = ORDER.indexOf(id);
     if (i < 0) throw new Error(`?beat=${id} không hợp lệ. Có: ${ORDER.join(', ')}`);
-    if (id !== 'TITLE') { hud.hideTitle(); hud.showIntroTitle(false); hud.setVisible(true); }
+    if (id !== 'TITLE') { hud.hideTitle(); hud.setVisible(true); }
     const after = (k) => i > ORDER.indexOf(k);
-    g.px = id === 'B0' ? PATROL_X0 : detectX;
-    rig.setDronePos(patrolPos(id === 'B0' ? PATROL_X0 : detectX));
+    const at = (k) => i >= ORDER.indexOf(k);
+    // x trên tuyến mở màn nơi range = DETECT_RANGE
+    let xd = S0.x; while (xd < C.x && ingressPos(xd).distanceTo(C) > FLIGHT.DETECT_RANGE) xd += 2;
+    g.x = id === 'CONTACT' ? xd : id === 'TURN' ? contactEndX : S0.x;
+    rig.setDronePos(ingressPos(g.x));
     g.targetStyle = { label: 'OBJ-01 UNKNOWN', color: 'yellow' };
-    const qFar = q(FLIGHT.FAR_ORBIT_R + 5), qNear = q(FLIGHT.NEAR_ORBIT_R + 3);
-    if (i >= ORDER.indexOf('B2_3D')) initOrbit(FLIGHT.FAR_ORBIT_R, FLIGHT.PATROL_ALT, FLIGHT.FAR_ORBIT_DEG_S);
-    if (after('B2_3D')) g.s3d = qFar;
-    if (after('B2_IR')) g.sir = qFar;
-    if (after('B3_HOLD')) g.approachBy = 'OPERATOR';
-    if (i >= ORDER.indexOf('B5_IR')) {
-      rig.setDronePos(nearRearPoint());
-      initOrbit(FLIGHT.NEAR_ORBIT_R, FLIGHT.NEAR_ALT, FLIGHT.NEAR_ORBIT_DEG_S);
+    const qo = q(FLIGHT.ORBIT_R);
+    if (at('SCAN_3D')) { rig.setDronePos(orbitPoint(ENTRY_A)); initOrbit(); g.orbit.r = ORBIT_RH; }
+    if (after('SCAN_3D')) g.s3d = qo;
+    if (after('SCAN_IR')) g.sir = qo;
+    if (after('SCAN_IR')) g.targetStyle = { label: 'PROBABLE MBT', color: 'yellow' };
+    if (after('PHOTO')) {
+      SHOTS.forEach((s) => { s.state = 'done'; }); g.template = true; g.hatchSeen = true; g.photos = SHOTS.length;
+      g.shotOrder = [...SHOTS];
+      SHOTS.forEach((s) => { if (s.defect) s.defectConf = defectConfAt(FLIGHT.ORBIT_R); });
     }
-    if (after('B5_IR')) { g.s3d = g.sir = qNear; g.crew = 0.87; setMode('IR'); }
-    if (after('B5_CLASSIFIED')) { g.mbtLocked = Math.min(0.99, confMBT()); g.targetStyle = { label: 'MBT', color: 'red' }; }
-    if (after('B6_HOTSPOT')) { g.crewTime = g.time; g.showHot = true; hud.setConclusion(`ENGINE ACTIVE — LIKELY CREWED (${fmt(g.crew)})`); }
-    if (i >= ORDER.indexOf('B2_3D')) rig.aimAt(i >= ORDER.indexOf('B5_IR') ? T.rear : C, 50);
+    if (at('REVIEW')) {
+      // chụp bù 6 ảnh (main.js xử lý 1 ảnh / frame) từ vị trí orbit giả lập đúng góc phương vị của từng bộ phận
+      g.snapQueue = SHOTS.map((s) => ({
+        center: s.center.clone(), size: s.size, label: s.name, pos: orbitPoint(s.az * Math.PI / 180),
+        marks: s.defect ? [crackMark()] : undefined,
+      }));
+    }
+    if (after('REVIEW')) {
+      const ds = SHOTS.findIndex((s) => s.defect);
+      g.defectConf = SHOTS[ds].defectConf; g.defectTime = g.time; g.defectPhotoIdx = ds;
+    }
+    if (after('CLASSIFIED')) { g.mbtLocked = Math.min(0.99, confMBT()); g.targetStyle = { label: 'MBT', color: 'red' }; }
+    if (at('CONTACT')) rig.aimAt(C, 50);
     rig.snap();
     log('SYS', `DEBUG WARP → ${id}`);
     go(id);
@@ -485,7 +523,6 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
     if (g.paused) return;
     if (e.code === 'KeyV') { toggleView(); return; }
     if (e.code === 'KeyZ' && playable() && rig.view === 'FPV') { const z = rig.cycleZoom(); sfx.beep(600 + z * 60, 0.04, 'square', 0.04); return; }
-    if (g.state === 'INTRO' && e.code === 'Space') { states.INTRO.skip(); return; }
     const key = e.code === 'Space' ? 'SPACE' : e.code === 'KeyX' ? 'X' : null;
     if (key) {
       e.preventDefault();
@@ -498,29 +535,25 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
       }
       return;
     }
-    const canMode = playable() && !g.scanning;
+    const canMode = playable() && !g.scanning && g.state !== 'PHOTO' && g.state !== 'REVIEW';
     if (canMode && e.code === 'Digit1') setMode('EO');
     if (canMode && e.code === 'Digit2') setMode('IR');
   });
 
-  // ---------- test: ?autoplay=1 (HOLD → hết giờ; CONTINUE → ALERT) | 2 (APPROACH; ALERT) ----------
-  const auto = { b3: 0, b7: 0 };
+  // ---------- test: ?autoplay=1 (CONTINUE → ALERT) | 2 (ALERT ngay) ----------
+  const auto = { b7: 0 };
   function autoplay() {
     if (g.st < 0.6) return;
     const mode = String(params.autoplay);
-    if (g.state === 'TITLE') { hud.hideTitle(); go('INTRO'); return; }
+    if (g.state === 'TITLE') { hud.hideTitle(); go('INGRESS'); return; }
     if (g.prompt) {
-      const id = g.state === 'B3'
-        ? (mode === '2' ? 'approach' : auto.b3++ === 0 ? 'hold' : null)   // null = để hết giờ
-        : (mode === '2' ? 'alert' : auto.b7++ === 0 ? 'monitor' : 'alert');
-      if (id) g.prompt.onChoice(id);
-      return;
+      const id = mode === '2' ? 'alert' : auto.b7++ === 0 ? 'monitor' : 'alert';
+      g.prompt.onChoice(id);
     }
-    const a = g.actions.find((x) => !x.disabled && x.id !== 'hint');
-    if (a && g.onAction && !g.scanning) g.onAction(a.id);
   }
 
   // ---------- per-frame ----------
+  const fwdFocus = new THREE.Vector3();
   function update(dt) {
     if (g.paused) return;
     if (params.autoplay) {
@@ -529,17 +562,16 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
     }
     g.time += dt; g.st += dt;
     states[g.state].update?.(dt);
-    if (!g.introCam) rig.update(dt, g.time);
+    rig.update(dt, g.time);
     const r = range();
-    if (!['TITLE', 'INTRO'].includes(g.state)) g.closest = Math.min(g.closest, r);
+    if (g.state !== 'TITLE') g.closest = Math.min(g.closest, r);
     g.bat = Math.max(5, g.bat - dt * 0.012);
-    // bóng đổ theo khu vực đang nhìn: trước mặt drone khi tuần tra, quanh mục tiêu khi đã khoá
+    // bóng đổ theo khu vực đang nhìn: trước mũi drone khi bay tới, quanh mục tiêu khi đã vòng lại
     if (world.setFocus) {
-      const fwdFocus = ['TITLE', 'INTRO', 'B0'].includes(g.state) || (g.state === 'B4' && r > 260);
-      if (fwdFocus) {
+      if (['TITLE', 'INGRESS', 'CONTACT'].includes(g.state)) {
         const h = rig.vel.lengthSq() > 1 ? new THREE.Vector3(rig.vel.x, 0, rig.vel.z).normalize() : new THREE.Vector3(1, 0, 0);
-        const p = rig.pos.clone().addScaledVector(h, 90);
-        p.y = world.heightAt(p.x, p.z); world.setFocus(p);
+        fwdFocus.copy(rig.pos).addScaledVector(h, 90);
+        fwdFocus.y = world.heightAt(fwdFocus.x, fwdFocus.z); world.setFocus(fwdFocus);
       } else world.setFocus(C);
     }
     hud.setView(rig.view, playable(), toggleView);
@@ -553,19 +585,19 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
       hdg: Math.round(rig.heading()), clock: clockStr(), bat: Math.round(g.bat), grid: 'K74 4417 0855',
       mode: g.mode === 'IR' ? 'IR IRONBOW' : g.mode, zoom: rig.view === 'FPV' ? rig.zoom : '',
     });
-    const showBox = g.targetStyle && !['TITLE', 'INTRO', 'B0', 'DEBRIEF'].includes(g.state);
+    const sh = g.state === 'PHOTO' ? activeShot() : null;
+    // khi đang chụp một bộ phận: chỉ hiện khung bộ phận (cyan), ẩn bbox cả xe để nhãn không đè nhau
+    const showBox = g.targetStyle && !sh && !['TITLE', 'INGRESS', 'DEBRIEF'].includes(g.state);
     if (showBox) {
       const ts = g.targetStyle;
-      const conf = ts.label === 'MBT' ? g.mbtLocked : ts.est ? confEst() : confMBT();
+      const conf = ts.label === 'MBT' ? g.mbtLocked : confMBT();
       hud.setTarget(screenRect(tankBox), { label: ts.label, conf: fmt(conf), range: `${Math.round(r)}M`, color: ts.color, blink: !!ts.blink });
     } else hud.setTarget(null, {});
-    if (g.showHot && g.mode === 'IR' && !['B7_ALERT', 'DEBRIEF'].includes(g.state)) {
-      const a = screenPoint(enginePt), b = screenPoint(exhaustPt);
-      hud.setHotspots([
-        a && { ...a, label: `HOT SPOT 1: ENGINE DECK ${THERMAL.TANK.engine_deck}°C` },
-        b && { ...b, label: `HOT SPOT 2: EXHAUST ${THERMAL.TANK.exhaust}°C` },
-      ].filter(Boolean));
-    } else hud.setHotspots([]);
+    hud.setPartBox(sh ? screenRect(sh.box) : null, sh ? `${sh.name}${sh.phase === 2 ? ' · CAPTURED' : ''}` : '');
+    // viền đỏ thumbnail ảnh có lỗi (chờ ảnh tồn tại trong HUD — warp chụp bù trễ vài frame)
+    if (g.defectPhotoIdx != null && !g.defectMarked && hud.photoCount() > g.defectPhotoIdx) {
+      hud.markPhoto(g.defectPhotoIdx, 'defect'); g.defectMarked = true;
+    }
     hud.setReticleInverted(false); // ironbow nền tối → reticle sáng
   }
 
@@ -573,7 +605,7 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
     const qr = q(range());
     return {
       mode: g.mode === 'IR' ? 'IR' : 'EO',
-      dim: g.mode === '3D' ? 0.2 : 0,
+      dim: g.mode === '3D' ? 0.2 : g.state === 'REVIEW' ? 0.35 : 0,
       blur: g.mode === 'IR' ? 6 * (1 - qr) / Math.max(1, rig.zoom / 2) : 0,
       // vạch quét radiometric chạy qua khung khi đang phân tích nhiệt
       sweep: g.scan && g.scan.kind === 'ir' && !g.scan.done ? g.scan.t / g.scan.dur : -1,

@@ -117,7 +117,7 @@
 .bw-banner{left:660px;top:126px;width:600px;text-align:center;font-size:36px;padding:15px;letter-spacing:.2em;
   background:rgba(40,6,4,.75);white-space:nowrap}
 .bw-banner.bw-amber{background:rgba(40,26,4,.75);font-size:26px;letter-spacing:.1em;width:auto;left:50%;transform:translateX(-50%);padding:12px 30px}
-.bw-banner.bw-red{width:600px;left:660px;transform:none}
+.bw-banner.bw-red{width:auto;white-space:nowrap;left:50%;transform:translateX(-50%);padding:15px 36px}
 .bw-conclusion{left:510px;top:740px;width:900px;text-align:center;font-size:28px;padding:15px;background:rgba(6,10,8,.7)}
 .bw-report{left:1308px;top:225px;width:588px;background:rgba(6,10,8,.72);padding:18px 21px}
 .bw-report pre{margin:0;font:inherit;font-size:17px;line-height:27px;letter-spacing:.04em;white-space:pre-wrap;color:#9CFFB0;text-shadow:none}
@@ -167,3 +167,46 @@
 .bw-pause .bw-db .bw-btn{font-size:25px;padding:13px 36px}
 .bw-pause .bw-dr{display:flex;justify-content:space-between;font-size:18px;line-height:34px}
 .bw-pause .bw-dr span:first-child{color:#FFB347}
+
+/* M1.4: chụp ảnh bộ phận */
+.bw-target.bw-t-cy{--c:#5FE3FF;text-shadow:0 0 4px rgba(95,227,255,.45)}
+.bw-comp{left:1296px;top:190px;width:600px;font-size:16px;line-height:30px;letter-spacing:.04em;background:rgba(6,10,8,.62);
+  border-color:#5FE3FF;color:#5FE3FF}
+.bw-comp h3{color:#5FE3FF;border-color:rgba(95,227,255,.35)}
+.bw-comp .bw-cr{display:flex;gap:14px;white-space:nowrap}
+.bw-comp .bw-cn{width:130px;flex:none}
+.bw-comp .bw-ct{overflow:hidden;text-overflow:ellipsis}
+.bw-comp .bw-pending{opacity:.4}
+.bw-comp .bw-analyzing .bw-ct{animation:bw-blink .5s steps(1) infinite}
+.bw-comp .bw-done{color:#9CFFB0}
+.bw-comp .bw-done .bw-cn{color:#5FE3FF}
+.bw-preview{position:absolute;left:1296px;top:470px;width:600px;border:2px solid #5FE3FF;background:#000;
+  box-shadow:0 0 30px rgba(95,227,255,.25)}
+.bw-preview img{display:block;width:100%;height:338px;object-fit:cover}
+.bw-preview .bw-pcap{position:absolute;left:0;bottom:0;right:0;padding:6px 12px;font-size:16px;letter-spacing:.06em;
+  color:#5FE3FF;background:rgba(0,0,0,.6)}
+.bw-gallery{position:absolute;right:24px;bottom:24px;display:flex;gap:8px}
+.bw-gallery figure{margin:0;width:148px;border:1px solid rgba(95,227,255,.6);background:#000;position:relative}
+.bw-gallery figure.bw-ph-new{border-color:#fff}
+.bw-gallery figure.bw-defect{border:2px solid #FF4A3D;box-shadow:0 0 10px rgba(255,74,61,.6)}
+.bw-gallery figure.bw-defect figcaption{color:#FF4A3D}
+/* M1.5: IMAGE REVIEW — nội dung vẽ bằng canvas theo state, không animation */
+.bw-review{left:700px;top:215px;width:1100px;padding:12px;background:rgba(4,8,8,.88);border-color:#5FE3FF}
+.bw-review .bw-rvh{display:flex;justify-content:space-between;align-items:center;height:34px;font-size:20px;color:#5FE3FF;margin-bottom:6px}
+.bw-review .bw-rvt{letter-spacing:.18em}
+.bw-review .bw-rvl{color:#9CFFB0}
+.bw-review .bw-rvcv{display:block;width:1076px;height:605px;border:1px solid rgba(95,227,255,.5)}
+.bw-gallery img{display:block;width:100%;height:83px;object-fit:cover}
+.bw-gallery figcaption{position:absolute;left:0;right:0;bottom:0;font-size:11px;padding:2px 5px;color:#5FE3FF;
+  background:rgba(0,0,0,.6);white-space:nowrap;overflow:hidden}
+
+/* M2.1: asset loading bar (shown before TITLE; independent of the scaled stage, sized in vw-safe units) */
+.bw-loading{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;pointer-events:none;
+  background:radial-gradient(ellipse at center,#0d1511 0,#030504 75%);color:#9CFFB0;
+  font:16px ui-monospace,Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:.08em;text-shadow:0 0 4px rgba(156,255,176,.35)}
+.bw-loading .bw-lbox{width:min(520px,80vw);background:rgba(6,10,8,.55);border:1px solid #5FE3FF;padding:14px 18px;color:#5FE3FF;text-shadow:0 0 4px rgba(95,227,255,.35)}
+.bw-loading .bw-lh{display:flex;justify-content:space-between}
+.bw-loading .bw-lbar{height:12px;border:1px solid #5FE3FF;margin-top:10px}
+.bw-loading .bw-lbar i{display:block;height:100%;width:100%;background:#5FE3FF;transform-origin:0 0;transform:scaleX(0)}
+.bw-loading .bw-lsub{font-size:13px;margin-top:9px;letter-spacing:.04em;min-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bw-loading.bw-lfade{opacity:0;transition:opacity .4s}

@@ -89,7 +89,11 @@ export function createIR({ scene, camera }) {
     return m;
   }
 
+  // M2.2: proxy nhiệt `irOnly` (vô hình ở EO) chỉ hiện khi IR bật
+  function irOnlyVisible(b) { scene.traverse((o) => { if (o.userData.irOnly) o.visible = b; }); }
+
   function swap(obj) {
+    if (obj.userData.irOnly && !obj.visible) obj.visible = true;
     if (entries.has(obj)) return;
     if (!(obj.isMesh || obj.isLine) || obj.userData.irSkip || !obj.material) return;
     const orig = obj.material;
@@ -113,7 +117,7 @@ export function createIR({ scene, camera }) {
     b = !!b;
     if (b === enabled) return;
     enabled = b;
-    if (b) { scan(); frame = 0; update(); } else restore();
+    if (b) { scan(); irOnlyVisible(true); frame = 0; update(); } else { restore(); irOnlyVisible(false); }
   }
 
   function update() {

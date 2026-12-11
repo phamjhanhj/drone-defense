@@ -108,13 +108,15 @@ export function createScan3D({ scene, world }) {
     vertexShader: PLANE_VERT, fragmentShader: PLANE_FRAG, transparent: true, depthWrite: false,
     side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uOpacity: { value: 1 } },
   });
-  let faceMesh = null, wireMesh = null, plane = null;
+  const boxMat = new THREE.LineBasicMaterial({ color: '#5FE3FF', transparent: true, opacity: 0.9, depthWrite: false });
+  let faceMesh = null, wireMesh = null, plane = null, box = null;
 
   function clear() {
-    for (const o of [faceMesh, wireMesh, plane]) if (o) { group.remove(o); }
+    for (const o of [faceMesh, wireMesh, plane, box]) if (o) { group.remove(o); }
     if (faceMesh) faceMesh.geometry.dispose();
     if (plane) plane.geometry.dispose();
-    faceMesh = wireMesh = plane = null;
+    if (box) box.geometry.dispose();
+    faceMesh = wireMesh = plane = box = null;
     st.running = false; st.t = 0; stats.points = 0;
   }
 
@@ -136,25 +138,8 @@ export function createScan3D({ scene, world }) {
     const A = SCAN3D.NOISE_AMP * (1 - qv);
     const tgt = world.target;
     const raw = [];
-    collect(tgt.meshes || [], raw);
-    if (tgt.parts && tgt.parts.net) collect(tgt.parts.net, raw);
-
-    // blobby canopy fragments at low quality
-    const c = (tgt.center || tgt.position).clone();
-    const size = tgt.size ? tgt.size.clone() : new THREE.Vector3(4, 2, 8);
-    const nFrag = Math.round((1 - qv) * 7);
-    let seed = 11;
-    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    for (let i = 0; i < nFrag; i++) {
-      const g = new THREE.IcosahedronGeometry(1, 2).toNonIndexed();
-      const m = new THREE.Matrix4().compose(
-        new THREE.Vector3(c.x + (rnd() - 0.5) * size.x * 1.6, c.y + size.y * 0.5 + 0.8 + rnd() * 2.5, c.z + (rnd() - 0.5) * size.z * 1.4),
-        new THREE.Quaternion(), new THREE.Vector3(1.2 + rnd() * 1.6, 0.7 + rnd() * 0.8, 1.2 + rnd() * 1.6));
-      g.applyMatrix4(m);
-      const p = g.attributes.position.array;
-      for (let k = 0; k < p.length; k++) raw.push(p[k]);
-      g.dispose();
-    }
+    // Chỉ quét thân xe tăng (không lưới ngụy trang, không khối cầu "canopy" giả như bản cũ).
+    collect((tgt.meshes || []).filter((m) => m && m.visible !== false), raw);
 
     let pos;
     if (A > 0.04) {
@@ -198,6 +183,12 @@ export function createScan3D({ scene, world }) {
     if (alongX) plane.rotation.y = Math.PI / 2;
     plane.position.set(alongX ? st.min : (bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, alongX ? (bb.min.z + bb.max.z) / 2 : st.min);
     group.add(plane);
+
+    // khung bao quanh xe lớn dần theo mặt quét: quét tới đâu, khung bao tới đó
+    st.bb = bb.clone().expandByScalar(0.25);
+    box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), boxMat);
+    box.frustumCulled = false; box.userData.tempC = -20; box.userData.irSkip = true; box.renderOrder = 7;
+    group.add(box);
     st.alongX = alongX; st.cy = plane.position.y; st.cother = alongX ? plane.position.z : plane.position.x;
 
     st.running = true; st.t = 0; st.duration = Math.max(0.01, duration);
@@ -207,6 +198,12 @@ export function createScan3D({ scene, world }) {
   function applyProgress(p) {
     const f = st.min + (st.max - st.min) * p;
     uniforms.uFront.value = p >= 1 ? 1e9 : f;
+    if (box) {
+      const b = st.bb, lo = st.alongX ? b.min.x : b.min.z, hi = st.alongX ? b.max.x : b.max.z;
+      const front = Math.min(hi, Math.max(lo + 0.01, f)), len = p >= 1 ? hi - lo : front - lo;
+      box.scale.set(st.alongX ? len : b.max.x - b.min.x, b.max.y - b.min.y, st.alongX ? b.max.z - b.min.z : len);
+      box.position.set(st.alongX ? lo + len / 2 : (b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, st.alongX ? (b.min.z + b.max.z) / 2 : lo + len / 2);
+    }
     if (plane) {
       if (st.alongX) plane.position.x = f; else plane.position.z = f;
       planeMat.uniforms.uOpacity.value = p >= 1 ? 0 : 1;

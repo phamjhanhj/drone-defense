@@ -44,6 +44,24 @@ export function createRig(camera, canvas, { scene, drone } = {}) {
   const bladeMat = new THREE.MeshBasicMaterial({ color: 0x15181b, transparent: true, opacity: 0.55, depthWrite: false });
   const discMat = new THREE.MeshBasicMaterial({ color: 0x23282c, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
   const blades = [];
+  // M2.2: GLB `fpv_propeller` — trục quay = chiều mỏng nhất của bbox, đưa về +Y, tâm về gốc, đường kính = 2*FPV_PROP.r;
+  // vật liệu bán trong suốt (như blade cũ) để quay nhanh không thành thanh đặc. Thiếu asset → blade procedural.
+  function propModel() {
+    const gl = typeof window !== 'undefined' && window.__assets && window.__assets.models && window.__assets.models.fpv_propeller;
+    if (!gl || !gl.scene) return null;
+    try {
+      const src = gl.scene.clone(true); src.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(src), sz = bb.getSize(new THREE.Vector3()), ct = bb.getCenter(new THREE.Vector3());
+      const ax = sz.x <= sz.y && sz.x <= sz.z ? 'x' : sz.y <= sz.z ? 'y' : 'z';
+      const dia = ax === 'x' ? Math.max(sz.y, sz.z) : ax === 'y' ? Math.max(sz.x, sz.z) : Math.max(sz.x, sz.y);
+      const inner = new THREE.Group(); inner.add(src); src.position.sub(ct);
+      if (ax === 'z') inner.rotation.x = -Math.PI / 2; else if (ax === 'x') inner.rotation.z = Math.PI / 2;
+      const out = new THREE.Group(); out.add(inner); out.scale.setScalar((CAMERA.FPV_PROP.r * 2) / dia);
+      const pm = new THREE.MeshBasicMaterial({ color: 0x15181b, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+      out.traverse((o) => { if (o.isMesh) o.material = pm; });
+      return out;
+    } catch (e) { console.warn('[rig] fpv_propeller GLB failed, procedural blades:', e); return null; }
+  }
   for (const sx of [-1, 1]) {
     const p = CAMERA.FPV_PROP;
     const g = new THREE.Group();
@@ -51,7 +69,9 @@ export function createRig(camera, canvas, { scene, drone } = {}) {
     g.rotation.x = p.tilt;
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.06, 10), armMat); g.add(hub);
     const rot = new THREE.Group(); rot.position.y = 0.045; g.add(rot);
-    for (let k = 0; k < 2; k++) {
+    const hero = propModel();
+    if (hero) rot.add(hero.clone(true));
+    else for (let k = 0; k < 2; k++) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(p.r * 2, 0.006, 0.035), bladeMat);
       b.rotation.y = k * Math.PI / 2 + 0.3; rot.add(b);
     }

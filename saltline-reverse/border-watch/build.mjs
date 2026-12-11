@@ -8,6 +8,9 @@
 // Serve:  python3 -m http.server 8765 --bind 127.0.0.1 --directory border-watch/dist
 // (hoặc mở thẳng file dist/index.html bằng trình duyệt — không cần server)
 //
+// M2.1: index.html vẫn inline, nhưng game nạp thêm dist/assets/** (manifest.json + models/textures/hdri) bằng URL
+// tương đối `assets/...` → phải serve qua http. build.mjs KHÔNG đụng tới dist/assets/ (tạo bằng
+// `node tools/prep-assets.mjs` + `node tools/fetch-polyhaven.mjs`). Mở bằng file:// vẫn chạy (không asset, fallback procedural).
 // Cần Node ≥18. esbuild được tải qua `npx` lần đầu (cache về ~/.npm), không thêm package.json.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
@@ -21,20 +24,26 @@ const DIST = join(HERE, 'dist');
 const dev = process.argv.includes('--dev');
 
 // 1) Bundle JS: main.js + mọi import (three, three/addons/...) → một chuỗi ESM.
+const bundle = (entry) => {
 const args = [
   '--yes', ESBUILD,
-  join(HERE, 'src/main.js'),
+  join(HERE, entry),
   '--bundle', '--format=esm', '--target=es2022', '--log-level=warning',
   '--legal-comments=none',
+  // three ở fresh-map/node_modules không có package.json → map thẳng như import map trong index.html
+  `--alias:three=${join(NODE_MODULES, 'three/build/three.module.js')}`,
+  `--alias:three/addons=${join(NODE_MODULES, 'three/examples/jsm')}`,
   ...(dev ? ['--sourcemap=inline'] : ['--minify']),
 ];
-const js = execFileSync('npx', args, {
+return execFileSync('npx', args, {
   cwd: HERE,
   env: { ...process.env, NODE_PATH: NODE_MODULES }, // để esbuild resolve "three" ở fresh-map/node_modules
   maxBuffer: 64 * 1024 * 1024,
   encoding: 'utf8',
   stdio: ['ignore', 'pipe', 'inherit'],
 });
+};
+const js = bundle('src/main.js');
 
 // 2) Lắp HTML: lấy index.html, thay <link hud.css> bằng <style> inline,
 //    bỏ import map, thay <script src=main.js> bằng script inline.
@@ -57,3 +66,16 @@ mkdirSync(DIST, { recursive: true });
 const out = join(DIST, 'index.html');
 writeFileSync(out, html);
 console.log(`build: ${out}  (${(statSync(out).size / 1024).toFixed(0)} KB${dev ? ', dev' : ''})`);
+
+// 3) GATE 3 asset viewer: viewer.html + src/viewer.js -> dist/viewer.html (game output above is untouched)
+{
+  const vjs = bundle('src/viewer.js');
+  let vh = readFileSync(join(HERE, 'viewer.html'), 'utf8');
+  vh = vh.replace(/<script type="importmap">[\s\S]*?<\/script>\s*/, '');
+  const tag = '<script type="module" src="./src/viewer.js"></script>';
+  if (!vh.includes(tag)) throw new Error('build: viewer.html script tag not found');
+  vh = vh.replace(tag, () => `<script type="module">\n${safe(vjs, 'script')}\n</script>`);
+  const vout = join(DIST, 'viewer.html');
+  writeFileSync(vout, vh);
+  console.log(`build: ${vout}  (${(statSync(vout).size / 1024).toFixed(0)} KB)`);
+}

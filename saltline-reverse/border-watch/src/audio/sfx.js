@@ -58,6 +58,18 @@ export function createSfx() {
       const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.linearRampToValueAtTime(0.0001, t + dur);
       o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
     },
+    /** M1.4: tiếng chụp ảnh — 2 cú click noise ngắn (màn trập) */
+    shutter() {
+      if (!ctx) return;
+      const buf = noiseBuffer(0.05);
+      for (const [when, vol] of [[0, 0.22], [0.07, 0.14]]) {
+        const t = ctx.currentTime + when;
+        const s = ctx.createBufferSource(); s.buffer = buf;
+        const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2500;
+        const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+        s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + 0.05);
+      }
+    },
     /** Pause menu: dừng toàn bộ âm thanh (kể cả loop rotor/gió) mà không mất trạng thái. */
     suspend() { if (ctx && ctx.state === 'running') ctx.suspend(); },
     resume() { if (ctx && ctx.state === 'suspended') ctx.resume(); },
@@ -66,6 +78,8 @@ export function createSfx() {
     anomaly() { this.beep(660, 0.12, 'square', 0.07); this.beep(990, 0.12, 'square', 0.07, 0.16); },
     lock() { for (let i = 0; i < 3; i++) this.beep(1760, 0.06, 'sine', 0.08, i * 0.09); },
     hotspot() { this.beep(523, 0.2, 'triangle', 0.1); this.beep(784, 0.3, 'triangle', 0.1, 0.22); },
+    /** M1.5: phát hiện vết nứt — beep trầm + âm lock */
+    defect() { this.beep(220, 0.35, 'sawtooth', 0.07); for (let i = 0; i < 3; i++) this.beep(1760, 0.06, 'sine', 0.08, 0.4 + i * 0.09); },
     remind() { this.beep(880, 0.06, 'sine', 0.04); },
     alarm(on) {
       if (!ctx) return;

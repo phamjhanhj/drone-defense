@@ -1,0 +1,13 @@
+{
+  "name": "border-watch-tools",
+  "private": true,
+  "type": "module",
+  "description": "Asset prep tooling only (game itself is bundled by build.mjs)",
+  "devDependencies": {
+    "@gltf-transform/core": "^4.2.0",
+    "@gltf-transform/extensions": "^4.2.0",
+    "@gltf-transform/functions": "^4.2.0",
+    "meshoptimizer": "^0.25.0",
+    "sharp": "^0.34.0"
+  }
+}
