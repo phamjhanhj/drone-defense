@@ -1,0 +1,11 @@
+{
+  "name": "saltline-reverse-fresh-map",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "python3 -m http.server 8000 --directory ../.."
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}

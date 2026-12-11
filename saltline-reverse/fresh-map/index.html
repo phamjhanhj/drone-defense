@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fresh map — procedural assets</title>
+<style>
+  html,body{height:100%;margin:0;background:#0b0d0f;overflow:hidden}
+  #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  #hud{position:fixed;left:16px;top:16px;z-index:2;padding:8px 10px;pointer-events:none;
+       font:12px/1.5 ui-monospace,Menlo,monospace;color:#e8e4da;background:rgba(11,13,15,.72);
+       border-left:2px solid #ffb347;white-space:pre}
+  #hint{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2;pointer-events:none;
+        font:12px/1 var(--f-mono,monospace);letter-spacing:.14em;color:rgba(232,228,218,.75);
+        background:rgba(11,13,15,.6);padding:8px 12px}
+</style>
+<script type="importmap">
+{"imports":{"three":"./node_modules/three/build/three.module.js"}}
+</script>
+</head>
+<body>
+<canvas id="view" tabindex="0"></canvas>
+<div id="hud">booting…</div>
+<div id="hint">CLICK TO CAPTURE · WASD MOVE · MOUSE LOOK · SHIFT SPRINT · SPACE JUMP · C CROUCH · ESC RELEASE</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

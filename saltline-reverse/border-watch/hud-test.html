@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>HUD test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#root{position:fixed;inset:0;background:linear-gradient(#3a355f,#c4784a 45%,#26301f 50%,#0f160c)}
+#root.ir{background:linear-gradient(#0d0d0d,#2b2b2b)}</style></head>
+<body><div id="root"></div>
+<script type="module">
+import { createHud } from './src/ui/hud.js';
+const q = new URLSearchParams(location.search).get('state') || 'b0';
+const root = document.getElementById('root');
+const hud = createHud(root);
+const W = innerWidth, H = innerHeight, sx = W / 1920, sy = H / 1080, s = Math.min(sx, sy);
+const ox = (W - 1920 * s) / 2, oy = (H - 1080 * s) / 2;
+const P = (x, y) => ({ x: ox + x * s, y: oy + y * s }); // design coords -> css px
+const R = (x, y, w, h) => ({ x: ox + x * s, y: oy + y * s, w: w * s, h: h * s });
+const tel = (o) => hud.setTelemetry(Object.assign({ callsign: 'KESTREL-3', link: 4, alt: 120, spd: 0, hdg: 31, clock: '18:43:02', bat: 71, grid: 'K74 4417 0855', mode: 'EO', zoom: 4 }, o));
+const unk = { label: 'OBJ-01 UNKNOWN', conf: 0.29, range: 600, color: 'yellow' };
+const A = () => {};
+if (q === 'b0') {
+  root.style.background = 'linear-gradient(#262a58,#6d4673 40%,#d9803f 75%,#2d3a21 76%,#141c10)';
+  tel({ spd: 14, hdg: 87, clock: '18:41:22', bat: 84, zoom: 1 });
+  hud.log('SYS', 'LINK ESTABLISHED'); hud.log('NAV', 'PATROL ROUTE 3 — WP 2/6');
+  hud.log('ATR', 'SCAN ACTIVE — NO CONTACTS'); hud.log('NAV', 'HDG 087 — HOLD ROUTE');
+} else if (q === 'b1') {
+  tel({ spd: 3, hdg: 31, clock: '18:42:09', bat: 73 });
+  hud.log('SYS', 'LINK ESTABLISHED'); hud.log('ATR', 'ANOMALY DETECTED OBJ-01 RNG 648m');
+  hud.setTarget(R(780, 500, 360, 110), { label: 'OBJ-01 UNKNOWN', conf: 0.15, range: 648, color: 'yellow', blink: false });
+  hud.setActions([{ id: '3d', label: '3D SCAN', key: 'SPACE', primary: true }], A);
+  hud.setProgress('3D SCAN', 0.62, 'POINTS 1.3k');
+} else if (q === 'b2') {
+  root.style.background = 'linear-gradient(#090a14,#1a1216,#0c0f0a)';
+  tel({ mode: 'LIDAR', spd: 3, clock: '18:42:46', bat: 73 });
+  hud.log('3D', 'RECON COMPLETE PTS 2.1k CONF 0.20'); hud.log('LDR', 'SWEEP COMPLETE RETURNS 3.0k'); hud.log('LDR', 'CANOPY OCCL 59% CONF 0.26');
+  hud.setTarget(R(780, 500, 360, 110), { label: 'OBJ-01 UNKNOWN', conf: 0.26, range: 602, color: 'yellow' });
+  hud.setProgress('LIDAR SWEEP', 1, 'RETURNS 3.0k · CANOPY OCCL 59%');
+  hud.setActions([{ id: 'ir', label: 'THERMAL', key: 'SPACE', primary: true }], A);
+} else if (q === 'b3') {
+  tel({ clock: '18:43:02' });
+  hud.log('LDR', 'SWEEP COMPLETE RETURNS 3.0k'); hud.log('IR', 'THERMAL PEAK 31°C DIFFUSE'); hud.log('ATR', 'CLASS INCONCLUSIVE BEST 0.34');
+  hud.setTarget(R(780, 500, 360, 110), unk);
+  hud.showResult({ title: 'CLASS: INCONCLUSIVE', rows: [['TRUCK', 0.34], ['TRACKED VEH', 0.29], ['DEBRIS', 0.22]] });
+  hud.showPrompt({ title: 'SIGNATURE WEAK — CLOSE IN TO VERIFY?', detail: 'BAT 71% · EST. RANGE AFTER APPROACH 150 m',
+    buttons: [{ id: 'approach', label: 'APPROACH', primary: true }, { id: 'hold', label: 'HOLD' }],
+    countdown: { total: 10, remaining: 7, label: 'AUTO-APPROACH IN 7s' }, dim: true }, A);
+  if (location.search.includes('late')) hud.updateCountdown(2, 'AUTO-APPROACH IN 2s');
+} else if (q === 'b6') {
+  root.className = 'ir';
+  tel({ alt: 60, hdg: 214, mode: 'IR WHT', zoom: 6, clock: '18:46:40', bat: 58 });
+  hud.log('ATR', 'CLASSIFIED MBT CONF 0.91'); hud.log('IR', 'HOT SPOT ENGINE DECK 78°C / EXHAUST 64°C'); hud.log('ATR', 'ENGINE ACTIVE — LIKELY CREWED 0.86');
+  hud.setReticleInverted(false);
+  hud.setTarget(R(210, 435, 1110, 322), { label: 'MBT', conf: 0.91, range: 148, color: 'red' });
+  hud.setHotspots([{ ...P(1118, 558), label: 'HOT SPOT 1: ENGINE DECK 78°C' }, { ...P(1272, 633), label: 'HOT SPOT 2: EXHAUST 64°C' }]);
+  hud.setConclusion('ENGINE ACTIVE — LIKELY CREWED (0.86)');
+  hud.setBanner('CLASSIFIED: MAIN BATTLE TANK — CONF 0.91', 'amber');
+} else if (q === 'b7' || q === 'alert') {
+  root.className = 'ir';
+  tel({ alt: 60, hdg: 214, mode: 'IR WHT', zoom: 6, clock: '18:47:12', bat: 57 });
+  hud.log('ATR', 'ENGINE ACTIVE — LIKELY CREWED 0.86'); hud.log('OPR', 'APPROACH CONFIRMED');
+  hud.setTarget(R(210, 435, 1110, 322), { label: 'MBT', conf: 0.91, range: 148, color: 'red' });
+  hud.setHotspots([{ ...P(1118, 558), label: 'HOT SPOT 1: ENGINE DECK 78°C' }, { ...P(1272, 633), label: 'HOT SPOT 2: EXHAUST 64°C' }]);
+  if (q === 'b7') {
+    hud.setActions([{ id: 'alert', label: 'RAISE ALERT', key: 'SPACE', primary: true, danger: true, blink: true },
+      { id: 'cont', label: 'CONTINUE MONITORING', key: 'X' }], A);
+  } else {
+    hud.setHotspots([]); hud.setAlarm(true); hud.setBanner('ALERT RAISED', 'red');
+    hud.showReport([['SPOT REPORT — FLASH', ''], ['TIME', '18:47:12'], ['GRID', 'K74 4417 0855'], ['TYPE', 'MAIN BATTLE TANK (CONF 0.91)'],
+      ['STATUS', 'ENGINE ACTIVE — LIKELY CREWED (0.86)'], ['ACTIVITY', 'STATIONARY, CONCEALED UNDER CANOPY'],
+      ['SOURCE', 'KESTREL-3  EO/3D/LIDAR/IR'], ['ALERT', 'RAISED BY WARDEN 18:47:12']]);
+  }
+} else if (q === 'title') {
+  hud.showTitle(() => console.log('start'));
+} else if (q === 'intro') {
+  hud.showIntroTitle(true);
+} else if (q === 'debrief') {
+  hud.showDebrief([['MISSION TIME', '06:12'], ['SCANS RUN', '6'], ['CLOSEST RANGE', '148 m'], ['FINAL CLASS', 'MBT 0.91'],
+    ['CREW ASSESSMENT', 'LIKELY 0.86'], ['APPROACH', 'OPERATOR'], ['HOLDS', '0'], ['MONITOR EXTENSIONS', '1'],
+    ['ALERT RAISED', '18:47:12 (+00:32 AFTER CREW ASSESSMENT)']], () => {});
+}
+</script></body></html>

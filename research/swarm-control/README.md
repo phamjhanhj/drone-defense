@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 01 | Nền tảng & các vấn đề chung khi giải bài toán swarm | — | **Chưa có.** Phiên nghiên cứu bị bộ lọc an toàn của model dừng giữa chừng |
 | 02 | Quốc phòng & an ninh: công nghệ, chương trình, chống bầy, pháp lý | [02-quoc-phong-va-an-ninh.md](02-quoc-phong-va-an-ninh.md) | Xong |
-| 03 | Binh pháp Đông–Tây & câu hỏi "logic của người có áp dụng cho máy?" | — | **Chưa có.** Bị dừng như phần 01 |
+| 03 | Binh pháp Đông–Tây & câu hỏi "logic của người có áp dụng cho máy?" | [03-binh-phap-dong-tay.md](03-binh-phap-dong-tay.md) | Xong (8/12/2026) |
 | 04 | Logistics & kho vận; Drone light show | [04-logistics-va-drone-light-show.md](04-logistics-va-drone-light-show.md) | Xong |
 | 05 | Nông nghiệp chính xác; Phòng chữa cháy rừng | [05-nong-nghiep-va-chay-rung.md](05-nong-nghiep-va-chay-rung.md) | Xong |
 
@@ -49,6 +49,22 @@ Kết luận chính: chương trình mua sắm đang chạy (Replicator, CCA) �
 ## Phần còn thiếu so với yêu cầu ban đầu
 
 - Các vấn đề chung khi giải bài toán swarm control: scalability, communication, localization, kiểm chứng hành vi nổi lên, sim-to-real, tương tác người–bầy, các survey, hội thảo và video (phần 01).
-- Binh pháp Đông–Tây và phân tích "bản năng sinh tồn: người vs máy" (phần 03).
+- ~~(Binh pháp Đông–Tây và phân tích "bản năng sinh tồn: người vs máy" — phần 03 đã viết xong, xem file 03.)~~
 
-Hai phần này cần chạy lại ở một phiên khác hoặc với model khác. Phần 02 (quốc phòng & an ninh) đã xong; file 04 và 05 đã có sẵn một phần bài học cho quốc phòng, xem các mục "Bài học cho quốc phòng".
+Phần 01 cần chạy lại ở một phiên khác hoặc với model khác. Phần 02 và 03 đã xong; file 04 và 05 đã có sẵn một phần bài học cho quốc phòng, xem các mục "Bài học cho quốc phòng".
+
+- các kịch bản demo
+1. scouting/do thám tầm xa
+2. tấn công đa mục tiêu
+3. Hỗ trợ binh lính lấy tình báo tầm gần
+4. canh gác điểm đóng quân phe mình
+5. drone đánh chặn một swarm drone khác
+
+- các vấn đề cần quan tâm
+1. hai use case riêng: 1 là 1 pilot lái nhiều drone; 2 là autonomous swarm cho các tác vụ routine - MAPF - Lifelong MAPF
+2. Có thể áp dụng nghiên cứu của ngành chữa cháy rừng vào routine, có rất nhiều output ra đời trong năm 2026
+3. autopilot khi mất kết nối tới node chỉ huy
+4. cách thức đồng bộ giữa swarm drone: 1 drone master kết nối tới chỉ huy, hay dùng thêm một vài drone để fallback
+5. thuật toán tự chỉnh sửa để tránh vật cản
+6. thuật toán xếp đội hình bay
+7. quy trình calibration để đảm bảo swarm chạy được tốt trên production giống môi trường giả lập

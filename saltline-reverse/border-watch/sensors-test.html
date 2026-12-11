@@ -1,0 +1,180 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>sensors test</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}
+#info{position:fixed;left:8px;top:8px;color:#8ff;font:13px/1.4 monospace;background:#0008;padding:6px 8px;white-space:pre}</style>
+<script type="importmap">{"imports":{"three":"../fresh-map/node_modules/three/build/three.module.js","three/addons/":"../fresh-map/node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<div id="info"></div>
+<script type="module">
+// Params: ?view=eo|ir|lidar|xray|scan|sweep  &range=100 (lidar slant range)  &cam=side|gimbal|chase  &world=1 (real world)
+//         &dist=150 (eo/ir)  &mode=ir|eo|lidar|scan (legacy)  &template=1  &seed=4207
+import * as THREE from 'three';
+import { THERMAL, q } from './src/config.js';
+import { createPost, createIR, createLidar, createScan3D, createXray } from './src/sensors/index.js';
+
+const P = new URLSearchParams(location.search);
+const view = P.get('view') || P.get('mode') || 'eo';
+const range = +(P.get('range') || 100);
+const dist = +(P.get('dist') || (view === 'lidar' ? range : 150));
+const camMode = P.get('cam') || 'side';
+const qv = q(dist);
+const info = document.getElementById('info');
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+let scene, world;
+if (P.get('world')) {
+  const { buildWorld } = await import('./src/world/index.js');
+  world = await buildWorld({ seed: +(P.get('seed') || 4207), quality: 'high' });
+  scene = world.scene;
+} else {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color('#9db0b8');
+  scene.fog = new THREE.FogExp2('#9db0b8', 0.0016);
+  const T = THERMAL.TANK;
+  const mk = (geo, color, tempC, x, y, z, parent = scene) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+    m.position.set(x, y, z); m.userData.tempC = tempC; parent.add(m); return m;
+  };
+  const ground = mk(new THREE.PlaneGeometry(1600, 1600), '#7b7a55', THERMAL.GROUND, 0, 0, 0);
+  ground.rotation.x = -Math.PI / 2;
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(3500, 24, 12), new THREE.MeshBasicMaterial({ color: '#9db0b8', side: THREE.BackSide, fog: false }));
+  sky.userData.isSky = true; sky.userData.tempC = THERMAL.SKY; scene.add(sky);
+  scene.add(new THREE.HemisphereLight('#ffffff', '#554433', 1.2));
+  const sun = new THREE.DirectionalLight('#ffd9a0', 2); sun.position.set(-50, 10, 20); scene.add(sun);
+
+  const root = new THREE.Group(); scene.add(root);
+  const hull = mk(new THREE.BoxGeometry(3.4, 1.2, 7), '#4a5a3a', T.hull, 0, 1.3, 0, root);
+  const turret = mk(new THREE.BoxGeometry(2.4, 0.9, 3), '#4a5a3a', T.hull, 0, 2.35, 0.3, root);
+  const deck = mk(new THREE.BoxGeometry(2.6, 0.3, 2), '#3d4a30', T.engine_deck, 0, 2.0, -2.4, root);
+  const exhaust = mk(new THREE.CylinderGeometry(0.2, 0.2, 0.8, 8), '#222', T.exhaust, 1.1, 1.5, -3.7, root);
+  exhaust.rotation.x = Math.PI / 2;
+  const trL = mk(new THREE.BoxGeometry(0.7, 0.9, 7.4), '#222', T.running_gear, -1.9, 0.6, 0, root);
+  const trR = mk(new THREE.BoxGeometry(0.7, 0.9, 7.4), '#222', T.running_gear, 1.9, 0.6, 0, root);
+  const barrel = mk(new THREE.CylinderGeometry(0.1, 0.12, 4, 8), '#333', T.barrel, 0, 2.4, 3.2, root);
+  barrel.rotation.x = Math.PI / 2;
+  const net = mk(new THREE.BoxGeometry(4.6, 0.5, 4), '#5d6b45', T.net, 0, 3.0, -0.6, root);
+  root.updateMatrixWorld(true);
+
+  // forest: same structure as world/index.js (trunks / crownsA / crownsB instanced)
+  const crownGeo = new THREE.IcosahedronGeometry(1, 1);
+  const trunkGeo = new THREE.CylinderGeometry(.22, .38, 1, 6); trunkGeo.translate(0, .5, 0);
+  const crownMat = new THREE.MeshStandardMaterial({ color: '#2d4a2a', flatShading: true });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#3a2e24' });
+  const N = 500;
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, N), cA = new THREE.InstancedMesh(crownGeo, crownMat, N), cB = new THREE.InstancedMesh(crownGeo, crownMat, N);
+  trunks.name = 'trunks'; cA.name = 'crownsA'; cB.name = 'crownsB';
+  let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const dm = new THREE.Object3D();
+  for (let i = 0; i < N; i++) {
+    let x, z;
+    if (i < 120) { const a = rnd() * 6.28, r = 15 + rnd() * 100; x = Math.cos(a) * r; z = Math.sin(a) * r; }
+    else { x = (rnd() - 0.5) * 900; z = (rnd() - 0.5) * 900; }
+    const sc = 0.9 + rnd() * 0.6;
+    dm.rotation.set(0, 0, 0);
+    dm.position.set(x, 0, z); dm.scale.set(sc, 5.5 * sc, sc); dm.updateMatrix(); trunks.setMatrixAt(i, dm.matrix);
+    dm.position.set(x, 5.2 * sc, z); dm.scale.set(3.1 * sc, 2.7 * sc, 3.1 * sc); dm.updateMatrix(); cA.setMatrixAt(i, dm.matrix);
+    dm.position.set(x, 7.6 * sc, z); dm.scale.set(2.1 * sc, 2 * sc, 2.1 * sc); dm.updateMatrix(); cB.setMatrixAt(i, dm.matrix);
+  }
+  for (const m of [trunks, cA, cB]) { m.frustumCulled = false; m.userData.tempC = THERMAL.TREE; scene.add(m); }
+
+  // canopy right above the tank
+  const canopy = [];
+  const over = [[-4.6, -1.2, 1.15], [4.8, -.5, 1.2], [-4.4, 3.2, 1.0], [4.7, 3.4, 1.05], [.6, -5.3, 1.2], [-5.2, -5.2, 1.0]];
+  for (const [ox, oz, sc] of over) {
+    const tr = new THREE.Mesh(trunkGeo, trunkMat); tr.position.set(ox, -.2, oz); tr.scale.set(1.2 * sc, 5.4, 1.2 * sc);
+    const mt = crownMat.clone();
+    const cr = new THREE.Mesh(crownGeo, mt); cr.position.set(ox * .65, 6.3, oz * .65); cr.scale.set(4.8 * sc, 2.9 * sc, 4.8 * sc);
+    const cr2 = new THREE.Mesh(crownGeo, mt); cr2.position.set(ox * .3, 8.4, oz * .3); cr2.scale.set(3.2 * sc, 2.3 * sc, 3.2 * sc);
+    for (const m of [tr, cr, cr2]) { m.userData.tempC = THERMAL.TREE; scene.add(m); canopy.push(m); }
+  }
+  scene.updateMatrixWorld(true);
+  world = {
+    scene,
+    target: { root, position: new THREE.Vector3(0, 0, 0), center: new THREE.Vector3(0, 1.8, 0), size: new THREE.Vector3(3.4, 3, 7.4),
+      parts: { engine_deck: [deck], exhaust: [exhaust], running_gear: [trL, trR], hull: [hull, turret], barrel: [barrel], net: [net] },
+      meshes: [hull, turret, deck, exhaust, trL, trR, barrel], canopy, rear: new THREE.Vector3(0, 1, -4) },
+    heightAt: () => 0,
+  };
+}
+const tc = world.target.center.clone();
+scene.updateMatrixWorld(true);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 4000);
+const post = createPost({ renderer, scene, camera });
+const ir = createIR({ scene, camera });
+const lidar = createLidar({ scene, world });
+const scan = createScan3D({ scene, world });
+const xray = createXray({ scene, target: world.target });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.setSize(innerWidth, innerHeight); });
+
+let m = 'EO', dim = 0, blur = 0;
+let text = '';
+const bd = new THREE.Vector3(0.3, 0, 0.95).normalize(); // direction target -> drone (border side)
+
+if (view === 'lidar' || view === 'sweep') {
+  const drone = new THREE.Vector3(tc.x + bd.x * range, 0, tc.z + bd.z * range);
+  drone.y = world.heightAt(drone.x, drone.z) + 40;
+  const fwd = tc.clone().sub(drone).normalize();
+  lidar.setSource(() => drone, () => fwd);
+  const marker = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 1.2), new THREE.MeshBasicMaterial({ color: '#ff9a3d' }));
+  marker.position.copy(drone); scene.add(marker);
+  if (!P.get('scenevis')) { // clean view: hide the world, show only the lidar output (+ drone marker)
+    scene.traverse((o) => { if ((o.isMesh || o.isInstancedMesh || o.isPoints || o.isLine) && o !== marker && !o.userData.irSkip) o.visible = false; });
+    scene.background = new THREE.Color('#050a0d'); scene.fog = null;
+  }
+  lidar.start(qv);
+  const steps = view === 'sweep' ? 75 : +(P.get('steps') || 176); // 176 frames = 5.87 s: the last beams are still visible
+  let tms = 0, tmax = 0;
+  for (let i = 0; i < steps; i++) {
+    const t0 = performance.now(); lidar.update(1 / 30); const d = performance.now() - t0;
+    tms += d; tmax = Math.max(tmax, d);
+  }
+  if (P.get('template')) { lidar.setTemplate(true); lidar.update(1); }
+  const st = lidar.stats;
+  text = `LIDAR range=${range} q=${qv.toFixed(2)} cam=${camMode} world=${P.get('world') ? 'real' : 'fake'}\nreturns=${st.returns} occlusion=${(st.canopyOcclusion * 100).toFixed(1)}%\navg ms/frame(stat)=${st.ms.toFixed(2)} measured avg=${(tms / steps).toFixed(2)} max=${tmax.toFixed(1)}`;
+  // camera
+  const mid = drone.clone().lerp(tc, 0.5);
+  if (camMode === 'gimbal') {
+    camera.fov = Math.max(4, 2 * THREE.MathUtils.radToDeg(Math.atan(40 / range)));
+    camera.position.copy(drone); camera.lookAt(tc);
+  } else if (camMode === 'chase') {
+    camera.fov = 40;
+    camera.position.copy(drone).addScaledVector(bd, 14).add(new THREE.Vector3(5, 5, 0));
+    camera.lookAt(tc);
+  } else {
+    camera.fov = 38;
+    const side = new THREE.Vector3(-bd.z, 0, bd.x);
+    const off = range * 1.05 + 20;
+    camera.position.copy(mid).addScaledVector(side, off); camera.position.y = mid.y + 4;
+    camera.lookAt(mid.x, mid.y - 4, mid.z);
+  }
+  m = 'LIDAR'; dim = camMode === 'gimbal' ? 0.7 : 0.3;
+} else if (view === 'xray') {
+  const cp = new THREE.Vector3(tc.x + bd.x * 100, 0, tc.z + bd.z * 100);
+  cp.y = world.heightAt(cp.x, cp.z) + 10;
+  camera.fov = 14; camera.position.copy(cp); camera.lookAt(tc);
+  xray.set(1, true); xray.update(0.016);
+  text = `XRAY value=${xray.value}`;
+} else {
+  camera.fov = dist > 300 ? 8 : 18;
+  camera.position.set(bd.x * dist, dist > 300 ? 120 : 60, bd.z * dist); camera.lookAt(tc);
+  const zoomF = 50 / camera.fov;
+  if (view === 'ir') { ir.setEnabled(true); m = 'IR'; blur = 6 * (1 - qv) / Math.sqrt(zoomF) + 0.4; }
+  if (view === 'scan') { scan.start(qv); scan.update(6); }
+  if (view === 'lidar_legacy') { lidar.start(qv); lidar.update(7); m = 'LIDAR'; dim = 0.7; }
+}
+camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+info.textContent = text || view;
+console.log('stats', text.replace(/\n/g, ' | '));
+
+const draw = () => { ir.update(); post.render({ mode: m, dim, blur, time: 1.0, zoom: 50 / camera.fov }); };
+draw();
+let nf = 0;
+renderer.setAnimationLoop(() => { draw(); if (++nf === 3) window.__ready = true; }); // static scene; re-present so headless captures a composited frame
+</script>
+</body></html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>world-test</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}</style>
+<script type="importmap">{"imports":{"three":"../fresh-map/node_modules/three/build/three.module.js","three/addons/":"../fresh-map/node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { buildWorld } from './src/world/index.js';
+const view = new URLSearchParams(location.search).get('view') || 'far';
+const q = new URLSearchParams(location.search).get('q') || 'high';
+try {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  document.body.appendChild(renderer.domElement);
+  const w = await buildWorld({ quality: q });
+  const tg = w.target;
+  const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, .5, 4000);
+  const p = tg.position;
+  if (view === 'far') cam.position.set(p.x - 150, p.y + 120, p.z + 580);
+  else if (view === 'tank') cam.position.set(p.x + 8, p.y + 5, p.z + 22);
+  else if (view === 'mid') cam.position.set(p.x + 20, p.y + 14, p.z + 60);
+  else cam.position.set(p.x + 60, p.y + 60, p.z + 137);
+  if (view === 'far' && new URLSearchParams(location.search).get('zoom')) cam.fov = 12, cam.updateProjectionMatrix();
+  if (view === 'front' || new URLSearchParams(location.search).get('cam') === 'front') {
+    // drone: x=-400, cao 55 m trên địa hình, z=125, bay +X, chúc xuống 22°, hfov 50°
+    const x = +(new URLSearchParams(location.search).get('x') ?? -400);
+    cam.position.set(x, w.heightAt(x, 125) + 55, 125);
+    cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(25)) / cam.aspect));
+    cam.updateProjectionMatrix();
+    cam.rotation.order = 'YXZ'; cam.rotation.set(THREE.MathUtils.degToRad(-(+(new URLSearchParams(location.search).get('pitch') ?? 22))), -Math.PI / 2, 0);
+    w.setFocus(new THREE.Vector3(x + 90, w.heightAt(x + 90, 125), 125));
+  } else cam.lookAt(tg.center);
+  const fl = w.frontline; console.log('INFO frontline tris=' + fl.tris + ' sandbags=' + fl.layout.sandbags);
+  renderer.render(w.scene, cam);
+  w.update(.016, 1);
+  renderer.render(w.scene, cam);
+  const bad = []; w.scene.traverse(o => { if ((o.isMesh || o.isLine) && typeof o.userData.tempC !== 'number') bad.push(o.name); });
+  console.log('INFO tris=' + renderer.info.render.triangles + ' calls=' + renderer.info.render.calls + ' badTemp=' + bad.length + ' canopy=' + tg.canopy.length);
+  window.__ready = true;
+} catch (e) { console.log('Error: ' + e.stack); window.__ready = true; }
+</script></body></html>
