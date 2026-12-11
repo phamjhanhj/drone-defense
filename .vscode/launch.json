@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Serve border-watch (python http.server)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "http.server",
+      "args": ["8000", "--bind", "127.0.0.1"],
+      "cwd": "${workspaceFolder}/saltline-reverse/border-watch/dist",
+      "console": "integratedTerminal"
+    }
+  ]
+}
