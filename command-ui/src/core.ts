@@ -6,7 +6,10 @@
  *  - `follow`  (id: string)           — camera bám drone;
  *  - `unfollow`()                     — thôi bám;
  *  - `zone`    (id: string | null)    — lọc theo khu vực (click zone hoặc bộ lọc);
- *  - `zoom`    (id: string)           — bay tới drone.
+ *  - `zoom`    (id: string)           — bay tới drone;
+ *  - `group`   (ids: string[])        — nhóm drone để ra lệnh cùng lúc thay đổi;
+ *  - `cmd`     (e: CmdEntry)          — lệnh vừa gửi / vừa có kết quả (store.send);
+ *  - `picking` (on: boolean)          — đang chọn điểm trên bản đồ (bản đồ không chọn drone khi click).
  */
 type Fn = (...a: any[]) => void;
 
@@ -32,6 +35,10 @@ export const state = {
   followed: null as string | null,
   zoneFilter: null as string | null,
   statusFilter: null as string | null,
+  /** nhóm drone để ra lệnh cùng lúc (Shift+click / ⊕ NHÓM theo khu vực) */
+  group: new Set<string>(),
+  /** đang chọn điểm trên bản đồ */
+  picking: false,
 };
 
 export const ui = {
@@ -51,6 +58,22 @@ export const ui = {
   status(s: string | null) {
     state.statusFilter = s;
     bus.emit('filter', s);
+  },
+  /** thêm / bớt drone khỏi nhóm; nhóm trống thì drone đang chọn được đưa vào trước */
+  groupToggle(id: string) {
+    const g = state.group;
+    if (g.size === 0 && state.selected && state.selected !== id) g.add(state.selected);
+    if (g.has(id)) g.delete(id); else g.add(id);
+    bus.emit('group', [...g]);
+  },
+  groupSet(ids: string[]) {
+    state.group = new Set(ids);
+    bus.emit('group', ids);
+  },
+  groupClear() {
+    if (!state.group.size) return;
+    state.group = new Set();
+    bus.emit('group', []);
   },
 };
 

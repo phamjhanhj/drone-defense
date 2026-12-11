@@ -26,7 +26,7 @@ import {
   type Viewer,
 } from 'cesium';
 import { bus, state } from '../core';
-import { SELECT_HEX, STATUS_HEX, type Drone } from '../data/types';
+import { onGround, SELECT_HEX, STATUS_HEX, type Drone } from '../data/types';
 import { zoneById } from '../data/zones';
 import type { DroneStore } from '../sim/store';
 import { linkHex } from '../ui/fmt';
@@ -154,7 +154,7 @@ export class DroneLayer {
             trailPts = store.trail(id).map((p) => Cartesian3.fromDegrees(p.lon, p.lat, ground(p.lon, p.lat) + p.altM));
           }
           const p = store.interp(id);
-          return p && cur().status !== 'standby' ? [...trailPts, Cartesian3.fromDegrees(p.lon, p.lat, ground(p.lon, p.lat) + p.altM)] : trailPts;
+          return p && !onGround(cur()) ? [...trailPts, Cartesian3.fromDegrees(p.lon, p.lat, ground(p.lon, p.lat) + p.altM)] : trailPts;
         }, false) as any,
         width: 4,
         material: new PolylineGlowMaterialProperty({
@@ -186,12 +186,14 @@ export class DroneLayer {
 
     // Đường truyền căn cứ → drone (nét đứt màu theo chất lượng link + chấm dữ liệu chạy, kiểu `fx.packets` của eovi-demo):
     // hiện khi drone đang chọn hoặc khu vực của nó đang lọc; mất liên lạc thì không vẽ.
-    const z = zoneById(cur().zoneId);
-    if (!z) return;
-    const baseP = () => P(z.base.lon, z.base.lat, ground(z.base.lon, z.base.lat) + 30);
+    // Căn cứ lấy theo khu vực hiện tại (lệnh CHUYỂN KHU VỰC đổi `zoneId`).
+    const baseP = () => {
+      const b = zoneById(cur().zoneId)?.base ?? cur();
+      return P(b.lon, b.lat, ground(b.lon, b.lat) + 30);
+    };
     const linkOn = () => {
       const d = cur();
-      return layers.on('links') && d.status !== 'standby' && d.status !== 'lost' && (state.selected === id || state.zoneFilter === d.zoneId);
+      return layers.on('links') && !onGround(d) && d.status !== 'lost' && (state.selected === id || state.zoneFilter === d.zoneId);
     };
     const dronePos = () => position.getValue(undefined as any) as Cartesian3 | undefined;
     this.ds.entities.add({

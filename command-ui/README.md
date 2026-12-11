@@ -38,7 +38,23 @@ Query:
 - **Thanh thời gian** (đáy màn hình): tua lại lịch sử bay 60 phút gần nhất — ▶/❚❚, tốc độ 1/4/16/60×, ⏪ 1′, kéo slider, nút LIVE. Phím tắt: `Space` phát/dừng, `←/→` lùi/tiến 10 s, `L` về LIVE. Khi đang REPLAY giao diện chuyển viền vàng.
 - **Độ phủ** (lớp "Độ phủ quét", mặc định tắt): Web Worker (`src/coverage/`) tính % diện tích khu vực đã được quét trong 15 phút gần nhất (lưới 500 m), tô xanh chỗ đã quét / đỏ nhạt chỗ trống; % hiện trên nhãn khu vực và danh sách khu vực. Đi theo thời điểm đang xem khi REPLAY.
 - Màn hình loading khi khởi động (chờ tile nền đầu tiên).
-- Cột phải: thẻ drone đang chọn (toạ độ, độ cao, tốc độ, hướng, pin, tín hiệu, GPS, nhiệt độ, nhiệm vụ, khu vực, cảnh báo; nút FOLLOW / ZOOM), danh sách khu vực giám sát, danh sách drone có lọc theo khu vực và trạng thái.
+- Cột phải: thẻ drone đang chọn (camera, pin, cảnh báo, bảng lệnh, FOLLOW / ZOOM, toạ độ, độ cao, tốc độ, hướng, tín hiệu, GPS, nhiệt độ, nhiệm vụ, chế độ / đích), danh sách khu vực giám sát (ẩn khi đang xem thẻ), danh sách drone có lọc theo khu vực và trạng thái.
+
+## Điều khiển (người giám sát)
+
+Mọi lệnh chỉ tác động lên giả lập; nối hệ thật chỉ cần thay `DroneSource.send` (`src/data/types.ts`).
+
+- **Bảng lệnh** (thẻ drone): QUAY VỀ (RTB) · GIỮ VỊ TRÍ · TIẾP TỤC TUẦN TRA · BAY TỚI ĐIỂM… · CẤT CÁNH · HẠ CÁNH KHẨN, ô ĐỘ CAO (giới hạn theo loại máy), CHUYỂN KHU VỰC.
+  Nút không hợp trạng thái bị mờ, rê chuột xem lý do (`src/data/commands.ts` → `validate`).
+- **Kết quả lệnh**: ĐANG GỬI… → ĐÃ NHẬN / TỪ CHỐI: lý do / HẾT THỜI GIAN (drone mất liên lạc, 5 s); thẻ hiện 4 lệnh gần nhất.
+  Drone mất liên lạc quá 30 s thì khi kết nối lại tự RTB (failsafe).
+- **Xác nhận**: HẠ CÁNH KHẨN phải giữ nút 1 giây; RTB khi pin > 50 %, CHUYỂN KHU VỰC, bay tới điểm ngoài vùng sóng và mọi lệnh nhóm đều hỏi lại (Enter = đồng ý, Esc = huỷ).
+- **BAY TỚI ĐIỂM**: con trỏ thành dấu ngắm, đường xem trước từ drone tới con trỏ (đỏ nếu ngoài vùng sóng), click để gửi, Esc / chuột phải để huỷ. Tới nơi drone giữ vị trí (quad đứng yên, cánh bằng bay vòng 600 m).
+- **Nhóm**: Shift+click drone (bản đồ hoặc danh sách) để thêm/bớt, hoặc nút ⊕ NHÓM ở dòng khu vực. Từ 2 drone hiện thẻ nhóm (chip, tổng hợp, lệnh nhóm, kết quả gộp kiểu "5/6 ĐÃ NHẬN · 1 HẾT THỜI GIAN"). Bay tới điểm theo nhóm xếp vòng ~400 m quanh đích. `Esc` bỏ nhóm.
+- **Camera giả lập** (đầu thẻ drone): ảnh vệ tinh nhìn từ vị trí drone theo hướng bay + HUD (hướng, độ cao, tốc độ, toạ độ điểm ngắm, giờ). EO/IR, zoom 1×/2×/5×, ⛶ mở cửa sổ nổi kéo/đổi cỡ được. Mất liên lạc → "MẤT TÍN HIỆU". Đây là ảnh vệ tinh tĩnh, không phải video.
+- **REPLAY** khoá bảng lệnh (chỉ xem lại).
+- Lớp **Lệnh / đích bay** (bảng LỚP): dấu đích ◎, đường bay dự kiến, vòng tím quanh drone trong nhóm.
+- Trạng thái mới **ĐÃ HẠ CÁNH** (hạ cánh ngoài căn cứ: không sạc, chờ lệnh CẤT CÁNH).
 
 ## Cấu trúc
 
@@ -52,6 +68,9 @@ Query:
 | `src/layers/layerState.ts` | trạng thái bật/tắt + độ mờ lớp, nền, địa hình (localStorage) |
 | `src/layers/domeLayer.ts`, `coverageLayer.ts` | vòm phạm vi sóng; lớp độ phủ (gọi worker) |
 | `src/coverage/` | tính độ phủ (`compute.ts`, `worker.ts`) + test |
+| `src/data/commands.ts` | lệnh điều khiển, giới hạn độ cao, `validate` |
+| `src/ui/commandPanel.ts`, `confirm.ts`, `groupCard.ts`, `cameraFeed.ts` | bảng lệnh, hộp xác nhận, thẻ nhóm, camera giả lập |
+| `src/map/pickPoint.ts`, `src/layers/commandLayer.ts` | chọn điểm trên bản đồ; lớp đích bay / nhóm |
 | `src/core.ts` | bus sự kiện + trạng thái chọn/lọc |
 
 ## Nối nguồn dữ liệu thật

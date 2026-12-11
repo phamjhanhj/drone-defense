@@ -10,10 +10,13 @@ import {
   Cartesian3,
   HeadingPitchRange,
   Math as CMath,
+  KeyboardEventModifier,
   ScreenSpaceEventHandler,
   ScreenSpaceEventType,
   defined,
 } from 'cesium';
+import { CommandLayer } from './layers/commandLayer';
+import { initPickPoint } from './map/pickPoint';
 import { bus, state, ui } from './core';
 import { zoneById } from './data/zones';
 import { DRONE_PREFIX, DroneLayer } from './layers/droneLayer';
@@ -56,6 +59,8 @@ export async function boot() {
   new ZoneLayer(viewer, store, { coverPct: (id) => coverage.pct(id), ground: map.ground });
   new DomeLayer(viewer, store, map.ground);
   const drones = new DroneLayer(viewer, store, ground);
+  new CommandLayer(viewer, store, map.ground);
+  initPickPoint(viewer);
 
   const top = mountTopBar(document.getElementById('topbar')!, store, { home: () => map.home(1.6), theater: () => map.theater(1.8) });
   mountLayerPanel(document.getElementById('layers')!, top.layersBtn, map);
@@ -107,12 +112,21 @@ export async function boot() {
     return null;
   };
   const h = new ScreenSpaceEventHandler(viewer.scene.canvas);
+  // đang chọn điểm cho lệnh BAY TỚI ĐIỂM (`map/pickPoint.ts`) → click không chọn drone / zone
   h.setInputAction((e: { position: Cartesian2 }) => {
+    if (state.picking) return;
     const id = pickId(e.position);
     if (id?.startsWith(DRONE_PREFIX)) ui.select(id.slice(DRONE_PREFIX.length));
     else if (id?.startsWith(ZONE_PREFIX)) ui.zone(id.split(':')[1]);
   }, ScreenSpaceEventType.LEFT_CLICK);
+  // Shift+click drone → thêm / bớt khỏi nhóm ra lệnh
   h.setInputAction((e: { position: Cartesian2 }) => {
+    if (state.picking) return;
+    const id = pickId(e.position);
+    if (id?.startsWith(DRONE_PREFIX)) ui.groupToggle(id.slice(DRONE_PREFIX.length));
+  }, ScreenSpaceEventType.LEFT_CLICK, KeyboardEventModifier.SHIFT);
+  h.setInputAction((e: { position: Cartesian2 }) => {
+    if (state.picking) return;
     const id = pickId(e.position);
     if (id?.startsWith(DRONE_PREFIX)) { ui.select(id.slice(DRONE_PREFIX.length)); ui.follow(id.slice(DRONE_PREFIX.length)); }
   }, ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
@@ -125,11 +139,13 @@ export async function boot() {
     lastMove = t;
     const id = pickId(e.endPosition);
     drones.hovered = id?.startsWith(DRONE_PREFIX) ? id.slice(DRONE_PREFIX.length) : null;
-    viewer.scene.canvas.style.cursor = id ? 'pointer' : '';
+    viewer.scene.canvas.style.cursor = state.picking ? '' : id ? 'pointer' : '';
   }, ScreenSpaceEventType.MOUSE_MOVE);
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { ui.follow(null); ui.select(null); }
+    if (e.key !== 'Escape' || state.picking) return;
+    if (state.group.size) ui.groupClear();
+    else { ui.follow(null); ui.select(null); }
   });
 
   store.start();
@@ -144,5 +160,5 @@ export async function boot() {
   await loader.waitTiles(viewer);
   loader.done();
   if (intro) setTimeout(() => { if (!state.selected && !state.zoneFilter && !state.followed) map.theater(3.2); }, 900);
-  (window as unknown as { __cmd: unknown }).__cmd = { viewer, store, state };
+  (window as unknown as { __cmd: unknown }).__cmd = { viewer, store, state, ui };
 }

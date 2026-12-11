@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Drone } from '../data/types';
 import { createFleet } from './droneSim';
-import { DroneStore, HISTORY_MS } from './store';
+import { distanceM } from './geo';
+import { DroneStore, HISTORY_MS, REPLAY_BLOCK, spreadTargets } from './store';
+import type { CmdResult, Command } from '../data/commands';
 
-const noop = { start() {}, stop() {} };
+const noop = { start() {}, stop() {}, send: async (): Promise<CmdResult> => ({ ok: true, code: 'ack' }) };
 const T0 = 1_700_000_000_000;
 
 function feed(st: DroneStore, n: number, step = 1000) {
@@ -64,5 +66,45 @@ describe('DroneStore · lịch sử & REPLAY', () => {
     // xem tại thời điểm trong lịch sử (≥ khung cuối thì đã là LIVE): cửa sổ [4,5 s; 8,5 s] chứa khung 5…8 + khung 4 (≤ 4,5 s)
     st.setTime(T0 + 8_500);
     expect(st.scanSamples(4_000).length).toBe(5 * 3 * 3);
+  });
+});
+
+describe('DroneStore · lệnh', () => {
+  it('send ghi log pending → kết quả; goto nhóm xếp vòng quanh đích', async () => {
+    const sent: [string, Command][] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const st = new DroneStore({
+      start() {}, stop() {},
+      send: async (id, c) => { sent.push([id, c]); await gate; return id === 'D02' ? { ok: false, code: 'timeout' } : { ok: true, code: 'ack' }; },
+    });
+    feed(st, 2);
+    const p = st.send(['D01', 'D02', 'D03'], { kind: 'goto', lat: 50, lon: 30 });
+    expect(st.cmdLog.get('D01')![0].state).toBe('pending');
+    expect(st.pending('D01')).toBe(true);
+    release();
+    const res = await p;
+    expect(res.map((e) => e.state)).toEqual(['ack', 'timeout', 'ack']);
+    expect(st.pending('D01')).toBe(false);
+    for (const [, c] of sent) expect(distanceM({ lat: 50, lon: 30 }, { lat: c.lat!, lon: c.lon! })).toBeCloseTo(400, -1);
+  });
+
+  it('REPLAY → không gửi lệnh', async () => {
+    let calls = 0;
+    const st = new DroneStore({ ...noop, send: async () => { calls++; return { ok: true, code: 'ack' }; } });
+    feed(st, 5);
+    st.setTime(T0 + 1_000);
+    const [e] = await st.send(['D01'], { kind: 'rtb' });
+    expect(e.state).toBe('rejected');
+    expect(e.reason).toBe(REPLAY_BLOCK);
+    expect(calls).toBe(0);
+  });
+
+  it('spreadTargets: n điểm cách tâm ~400 m, 1 điểm thì đúng tâm', () => {
+    const c = { lat: 48, lon: 35 };
+    expect(spreadTargets(c, 1)).toEqual([c]);
+    const pts = spreadTargets(c, 5);
+    expect(pts).toHaveLength(5);
+    for (const p of pts) expect(distanceM(c, p)).toBeCloseTo(400, -1);
   });
 });

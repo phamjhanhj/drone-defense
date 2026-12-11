@@ -19,6 +19,7 @@ import {
   type Viewer,
 } from 'cesium';
 import { bus } from '../core';
+import { onGround } from '../data/types';
 import { ZONES } from '../data/zones';
 import { destination } from '../sim/geo';
 import type { DroneStore } from '../sim/store';
@@ -46,7 +47,7 @@ export class DomeLayer {
       const worst = () => {
         let w: Color | null = null;
         for (const d of store.list()) {
-          if (d.zoneId !== z.id || d.status === 'standby') continue;
+          if (d.zoneId !== z.id || onGround(d)) continue;
           if (d.link === 'lost' && d.status !== 'lost') return RED;
           if (d.link === 'degraded') w = AMBER;
         }

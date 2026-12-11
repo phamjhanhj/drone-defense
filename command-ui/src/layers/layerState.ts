@@ -6,7 +6,7 @@
  */
 import { bus } from '../core';
 
-export type LayerId = 'ua' | 'oblasts' | 'cities' | 'zones' | 'domes' | 'coverage' | 'trails' | 'links' | 'footprints';
+export type LayerId = 'ua' | 'oblasts' | 'cities' | 'zones' | 'domes' | 'coverage' | 'trails' | 'links' | 'footprints' | 'commands';
 export type BaseMode = 'auto' | 'dark' | 'imagery' | 'night';
 
 export interface LayerDef { id: LayerId; name: string; group: string; color: string; on: boolean; opacity: number; hint?: string }
@@ -21,6 +21,7 @@ export const LAYER_DEFS: LayerDef[] = [
   { id: 'trails', name: 'Vệt bay', group: 'DRONE', color: '#3ee58f', on: true, opacity: 1 },
   { id: 'links', name: 'Đường truyền', group: 'DRONE', color: '#ffffff', on: true, opacity: 1, hint: 'Drone đang chọn / khu vực đang lọc' },
   { id: 'footprints', name: 'Vùng quét', group: 'DRONE', color: '#3ee58f', on: true, opacity: 1 },
+  { id: 'commands', name: 'Lệnh / đích bay', group: 'DRONE', color: '#c084fc', on: true, opacity: 1, hint: 'Đích bay tới / giữ vị trí, vòng đánh dấu nhóm' },
 ];
 
 export const BASE_LABEL: Record<BaseMode, string> = {

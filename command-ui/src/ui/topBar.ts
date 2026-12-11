@@ -8,7 +8,7 @@ import { ZONES } from '../data/zones';
 import { alertsOf, type DroneStore } from '../sim/store';
 import { fmtUtc } from './fmt';
 
-const ORDER: DroneStatus[] = ['airborne', 'rtb', 'standby', 'lost'];
+const ORDER: DroneStatus[] = ['airborne', 'rtb', 'standby', 'landed', 'lost'];
 
 export function mountTopBar(root: HTMLElement, store: DroneStore, nav: { home: () => void; theater: () => void }) {
   root.innerHTML = '';

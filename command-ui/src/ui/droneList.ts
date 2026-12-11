@@ -14,7 +14,9 @@ export const matches = (d: Drone) =>
 export function mountZoneList(root: HTMLElement, store: DroneStore, coverPct: (id: string) => number | null) {
   root.className = 'zones';
   const rows = ZONES.map((z) => {
-    const r = el('button', 'zrow');
+    // div (không phải button) vì chứa nút ⊕ NHÓM bên trong
+    const r = el('div', 'zrow');
+    r.tabIndex = 0;
     r.style.setProperty('--c', z.color);
     const n = el('b');
     n.title = 'Đang bay / tổng';
@@ -24,14 +26,23 @@ export function mountZoneList(root: HTMLElement, store: DroneStore, coverPct: (i
     cov.append(covBar, el('small'));
     const name = el('div', 'zname');
     name.append(el('span', '', z.name), el('small', '', z.task));
-    r.append(el('i'), name, cov, n);
+    const grp = el('button', 'btn sm grp', '⊕ NHÓM');
+    grp.title = `Chọn mọi drone của ${z.id} để ra lệnh nhóm`;
+    grp.onclick = (e) => {
+      e.stopPropagation();
+      const ids = store.list().filter((d) => d.zoneId === z.id).map((d) => d.id);
+      const same = ids.length === state.group.size && ids.every((id) => state.group.has(id));
+      ui.groupSet(same ? [] : ids);
+    };
+    r.append(el('i'), name, cov, n, grp);
     r.onclick = () => ui.zone(state.zoneFilter === z.id ? null : z.id);
     root.append(r);
-    return { z, r, n, covBar, covTxt: cov.querySelector('small')! };
+    return { z, r, n, grp, covBar, covTxt: cov.querySelector('small')! };
   });
   const render = () => {
-    for (const { z, r, n, covBar, covTxt } of rows) {
+    for (const { z, r, n, grp, covBar, covTxt } of rows) {
       const ds = store.list().filter((d) => d.zoneId === z.id);
+      grp.classList.toggle('on', ds.length > 0 && ds.length === state.group.size && ds.every((d) => state.group.has(d.id)));
       n.textContent = `${ds.filter((d) => d.status === 'airborne').length}/${ds.length}`;
       const p = coverPct(z.id);
       covBar.style.width = `${p ?? 0}%`;
@@ -43,20 +54,21 @@ export function mountZoneList(root: HTMLElement, store: DroneStore, coverPct: (i
   bus.on('update', render);
   bus.on('zone', render);
   bus.on('coverage', render);
+  bus.on('group', render);
   render();
 }
 
 export function mountDroneList(root: HTMLElement, store: DroneStore, countEl: HTMLElement) {
   root.className = 'dlist';
-  const rows = new Map<string, { r: HTMLElement; dot: HTMLElement; st: HTMLElement; alt: HTMLElement; spd: HTMLElement; bar: HTMLElement; batTxt: HTMLElement; warn: HTMLElement }>();
+  const rows = new Map<string, { r: HTMLElement; sub: HTMLElement; dot: HTMLElement; st: HTMLElement; alt: HTMLElement; spd: HTMLElement; bar: HTMLElement; batTxt: HTMLElement; warn: HTMLElement }>();
 
   const ensure = (d: Drone) => {
     if (rows.has(d.id)) return;
     const r = el('button', 'drow');
     const dot = el('i', 'dot');
     const name = el('div', 'dname');
-    const z = ZONES.find((x) => x.id === d.zoneId);
-    name.append(el('b', '', d.callsign), el('small', '', `${d.id} · ${z?.id ?? ''} · ${d.type}`));
+    const sub = el('small');
+    name.append(el('b', '', d.callsign), sub);
     const st = el('span', 'st');
     const alt = el('span', 'num');
     const spd = el('span', 'num');
@@ -67,8 +79,12 @@ export function mountDroneList(root: HTMLElement, store: DroneStore, countEl: HT
     bat.querySelector('.bar')!.append(bar);
     const warn = el('span', 'warn');
     r.append(dot, name, st, alt, spd, bat, warn);
-    r.onclick = () => { ui.select(d.id); bus.emit('zoom', d.id); };
-    rows.set(d.id, { r, dot, st, alt, spd, bar, batTxt, warn });
+    r.title = 'Click: chọn · Shift+click: thêm/bớt khỏi nhóm';
+    r.onclick = (e) => {
+      if (e.shiftKey) { ui.groupToggle(d.id); return; }
+      ui.select(d.id); bus.emit('zoom', d.id);
+    };
+    rows.set(d.id, { r, sub, dot, st, alt, spd, bar, batTxt, warn });
     root.append(r);
   };
 
@@ -82,6 +98,8 @@ export function mountDroneList(root: HTMLElement, store: DroneStore, countEl: HT
       x.r.hidden = !ok;
       if (ok) shown++;
       x.r.classList.toggle('sel', state.selected === d.id);
+      x.r.classList.toggle('grp', state.group.has(d.id));
+      x.sub.textContent = `${d.id} · ${d.zoneId} · ${d.type}`;
       x.dot.style.background = STATUS_HEX[d.status as DroneStatus];
       x.st.textContent = STATUS_LABEL[d.status];
       x.st.style.color = STATUS_HEX[d.status];
@@ -103,6 +121,7 @@ export function mountDroneList(root: HTMLElement, store: DroneStore, countEl: HT
   });
   bus.on('zone', render);
   bus.on('filter', render);
+  bus.on('group', render);
   setInterval(render, 500);
   bus.on('update', (l: Drone[]) => { if (rows.size < l.length) render(); });
   render();
