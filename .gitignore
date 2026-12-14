@@ -157,3 +157,5 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 saltline-reverse/border-watch/docs/shots
+# direnv (chứa secret)
+.envrc
