@@ -2,7 +2,7 @@
 // pond rim vegetation and the abandoned fuel point. Every set is a pool of InstancedMeshes that is re-filled by
 // distance to the camera (updateLOD) -> few draw calls, bounded triangle count, correct frustum culling.
 import * as THREE from 'three';
-import { THERMAL } from '../config.js';
+import { THERMAL, FLIGHT, GAP } from '../config.js';
 
 export const swayTime = { value: 0 };
 
@@ -307,20 +307,12 @@ export function buildEnvironment(ctx) {
   const treeOK2 = variants.length > 0;
   if (!treeOK2) variants.push({ lods: [], H: H_PROC, halfW: 4.6 }); // procedural-only fallback
 
-  // tree placement: keep the line of sight (orbit r=75 / alt 35 -> tank, any azimuth) free of crowns. The LOS rises
-  // 0.523 m per metre away from the tank; a crown of half-width w centred at distance d must have its top below the LOS
-  // at the crown's tank-side edge, i.e. H <= 0.5 + 0.523 (d - w) - 1.5 (1.5 m margin). Trees are scaled down to fit.
-  const ORBIT_RH = Math.sqrt(75 * 75 - 35 * 35), ORBIT_ALT = 35, SLOPE = (ORBIT_ALT - 0.5) / ORBIT_RH;
+  // Camo trees stay full height. No photo-orbit LOS clamp (that cut is what made the old clearing).
   const treeItems = [], byVar = variants.map(() => []);
   let dropped = 0, clamped = 0;
   for (const t of trees) {
-    const d = Math.hypot(t.x - T.x, t.z - T.z);
     const vi = Math.min(variants.length - 1, Math.floor(R() * variants.length)), V = variants[vi];
-    let s = .6 + (t.s - .8) / .9 * .65; // 0.6 .. 1.25 -> ~5.5 .. 13 m
-    if (d < ORBIT_RH) {
-      const sMax = (SLOPE * d - 1.0) / (V.H + SLOPE * V.halfW);
-      if (s > sMax) { s = sMax; clamped++; if (s < .5) { dropped++; continue; } }
-    }
+    const s = .6 + (t.s - .8) / .9 * .65; // 0.6 .. 1.25 -> ~5.5 .. 13 m
     const y = heightAt(t.x, t.z), rot = R() * 6.283;
     const sx = s * R.range(.9, 1.1);
     const m = new THREE.Matrix4().compose(_v.set(t.x, y - .1, t.z), _q.setFromEuler(_e.set((R() - .5) * .04, rot, (R() - .5) * .04)), _s.set(sx, s, sx));
@@ -436,11 +428,33 @@ export function buildEnvironment(ctx) {
       if (!okProp(x, z)) continue;
       if (def.aff) { const n = N2.fbm(x / 90 + 7, z / 90 + 3, 3); if (R() > .2 + .8 * smooth(.28, .55, n)) continue; }
       const d = Math.hypot(x - T.x, z - T.z);
-      if (d < 16 && S.def.size[1] > 1.8) continue; // keep the tank's close surroundings low
+      if (d < FLIGHT.HIDE_R + 2 && (def.big || def.size[1] > 1.8)) continue; // no tall props against the hull
       S.add(x, z); placed++;
     }
   };
   for (const d of defs) if (d.n && propSets[d.key]) scatterFor(propSets[d.key]);
+
+  // ----- shrubs / ferns along the drone-gap edges (center stays clear) -----
+  {
+    const weave = GAP.PTS.map((p) => ({ x: T.x + p.dx, z: T.z + p.dz }));
+    const kinds = ['fern', 'fern', 'shrub_04', 'shrub_03', 'shrub_02'];
+    for (let i = 0; i < weave.length - 1; i++) {
+      const ax = weave[i].x, az = weave[i].z, bx = weave[i + 1].x, bz = weave[i + 1].z;
+      const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len, nz = dx / len;
+      const steps = Math.max(2, Math.round(len / 5.5));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const x = ax + dx * t, z = az + dz * t;
+        const side = s % 2 === 0 ? 1 : -1;
+        const d = GAP.WIDTH * 0.5 + R.range(0.3, 1.6);
+        const px = x + nx * side * d, pz = z + nz * side * d;
+        if (Math.hypot(px - T.x, pz - T.z) < 9) continue;
+        const key = R.pick(kinds);
+        propSets[key]?.add(px, pz);
+      }
+    }
+  }
 
   // ----- pond rim: reeds, ferns, rocks -----
   const reedMat = swayPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));

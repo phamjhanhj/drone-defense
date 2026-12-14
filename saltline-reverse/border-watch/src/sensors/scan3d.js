@@ -61,11 +61,12 @@ void main(){
   float s = dot(vW, uAxis);
   if (s > uFront) discard;
   float edge = exp(-(uFront - s) * 1.6);
-  vec3 n = normalize(vN);
+  float n2 = dot(vN, vN);
+  vec3 n = n2 > 1e-8 ? normalize(vN) : vec3(0.0, 1.0, 0.0);
   float rim = 0.5 + 0.5 * n.y;
   vec3 col = uColor * (0.6 + 0.6 * rim) + vec3(0.8, 1.0, 1.0) * edge * 0.9;
   float a = (uWire > 0.5) ? (0.85 + 0.15 * edge) : (uAlpha + 0.25 * edge);
-  gl_FragColor = vec4(col, a);
+  gl_FragColor = vec4(clamp(col, 0.0, 4.0), clamp(a, 0.0, 1.0));
 }
 `;
 const PLANE_FRAG = /* glsl */`
@@ -111,12 +112,22 @@ export function createScan3D({ scene, world }) {
   const boxMat = new THREE.LineBasicMaterial({ color: '#5FE3FF', transparent: true, opacity: 0.9, depthWrite: false });
   let faceMesh = null, wireMesh = null, plane = null, box = null;
 
+  function setOverlayMats(overlay) {
+    for (const m of [faceMat, wireMat, planeMat, boxMat]) {
+      m.depthTest = !overlay;
+      m.depthWrite = false;
+      m.needsUpdate = true;
+    }
+    planeMat.blending = overlay ? THREE.NormalBlending : THREE.AdditiveBlending;
+  }
+
   function clear() {
     for (const o of [faceMesh, wireMesh, plane, box]) if (o) { group.remove(o); }
     if (faceMesh) faceMesh.geometry.dispose();
     if (plane) plane.geometry.dispose();
     if (box) box.geometry.dispose();
     faceMesh = wireMesh = plane = box = null;
+    setOverlayMats(false);
     st.running = false; st.t = 0; stats.points = 0;
   }
 
@@ -135,8 +146,11 @@ export function createScan3D({ scene, world }) {
     }
   }
 
-  function start(qv, duration = SCAN3D.DURATION) {
+  function start(qv, duration = SCAN3D.DURATION, opts = {}) {
     clear();
+    const overlay = !!(opts && opts.overlay);
+    setOverlayMats(overlay);
+    const ro = overlay ? 30 : 6;
     qv = Math.min(1, Math.max(0, qv));
     const A = SCAN3D.NOISE_AMP * (1 - qv);
     const tgt = world.target;
@@ -176,13 +190,13 @@ export function createScan3D({ scene, world }) {
 
     faceMesh = new THREE.Mesh(geo, faceMat);
     wireMesh = new THREE.Mesh(geo, wireMat);
-    for (const m of [faceMesh, wireMesh]) { m.frustumCulled = false; m.userData.tempC = -20; m.userData.irSkip = true; m.renderOrder = 6; }
+    for (const m of [faceMesh, wireMesh]) { m.frustumCulled = false; m.userData.tempC = -20; m.userData.irSkip = true; m.renderOrder = ro; }
     group.add(faceMesh, wireMesh);
 
     // sweep plane quad, perpendicular to axis
     const pg = alongX ? new THREE.PlaneGeometry(ext.z + 2, ext.y + 2) : new THREE.PlaneGeometry(ext.x + 2, ext.y + 2);
     plane = new THREE.Mesh(pg, planeMat);
-    plane.frustumCulled = false; plane.userData.tempC = -20; plane.userData.irSkip = true; plane.renderOrder = 7;
+    plane.frustumCulled = false; plane.userData.tempC = -20; plane.userData.irSkip = true; plane.renderOrder = overlay ? 30 : 7;
     if (alongX) plane.rotation.y = Math.PI / 2;
     plane.position.set(alongX ? st.min : (bb.min.x + bb.max.x) / 2, (bb.min.y + bb.max.y) / 2, alongX ? (bb.min.z + bb.max.z) / 2 : st.min);
     group.add(plane);
@@ -190,7 +204,7 @@ export function createScan3D({ scene, world }) {
     // khung bao quanh xe lớn dần theo mặt quét: quét tới đâu, khung bao tới đó
     st.bb = bb.clone().expandByScalar(0.25);
     box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), boxMat);
-    box.frustumCulled = false; box.userData.tempC = -20; box.userData.irSkip = true; box.renderOrder = 7;
+    box.frustumCulled = false; box.userData.tempC = -20; box.userData.irSkip = true; box.renderOrder = overlay ? 30 : 7;
     group.add(box);
     st.alongX = alongX; st.cy = plane.position.y; st.cother = alongX ? plane.position.z : plane.position.x;
 

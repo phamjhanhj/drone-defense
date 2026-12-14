@@ -419,6 +419,38 @@ export function createHud(root) {
   /** setPartBox(rect px màn hình | null, label) */
   function setPartBox(rect, label) { pbState = rect ? { rect, label: label || '' } : null; renderPartBox(); }
 
+  const pboxes = [];
+  for (let n = 0; n < 4; n++) {
+    const box = el('div', 'bw-target bw-t-cy bw-hidden', st);
+    const tb = el('div', 'bw-tb', box); for (let i = 0; i < 4; i++) el('i', '', tb);
+    const lbl = el('div', 'bw-tl', box);
+    pboxes.push({ box, lbl });
+  }
+  const PART_LBL_SIDE = { TRACKS: 'below', HATCH: 'above', 'ENGINE DECK': 'right', TURRET: 'left' };
+  const PART_SIDES = ['above', 'below', 'left', 'right'];
+  let pbMulti = [];
+  function renderPartBoxes() {
+    for (let i = 0; i < pboxes.length; i++) {
+      const pb = pboxes[i], stt = pbMulti[i];
+      if (!stt || !stt.rect) { pb.box.classList.add('bw-hidden'); continue; }
+      const r = stt.rect;
+      const dw = r.w / S, dh = r.h / S;
+      const cx = toX(r.x) + dw / 2, cy = toY(r.y) + dh / 2;
+      const w = Math.max(64, Math.min(150, dw)), h = Math.max(48, Math.min(110, dh));
+      pb.box.classList.remove('bw-hidden', 'bw-above');
+      for (const s of PART_SIDES) pb.box.classList.remove('bw-lbl-' + s);
+      pb.box.classList.add('bw-lbl-' + (PART_LBL_SIDE[stt.label] || 'above'));
+      pb.box.style.transform = 'translate(' + Math.round(cx - w / 2) + 'px,' + Math.round(cy - h / 2) + 'px)';
+      pb.box.style.width = Math.round(w) + 'px';
+      pb.box.style.height = Math.round(h) + 'px';
+      const lab = stt.label || '';
+      if (pb.lbl.textContent !== lab) pb.lbl.textContent = lab;
+    }
+  }
+  reTarget.push(renderPartBoxes);
+  /** setPartBoxes([{rect, label}, ...] | null) — up to 4 corner-bracket frames, clamped, labels on four sides */
+  function setPartBoxes(list) { pbMulti = list || []; renderPartBoxes(); }
+
   const comp = el('div', 'bw-panel bw-comp bw-hidden', st);
   el('h3', '', comp, 'COMPONENT ANALYSIS');
   const compRows = el('div', '', comp);
@@ -568,14 +600,14 @@ export function createHud(root) {
     g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(10, 10, 230, 26);
     g.fillStyle = '#5FE3FF'; g.fillText(lbl, 18, 15);
     if (s.result === 'clear') {
-      g.save(); g.translate(RW / 2, RH / 2); g.rotate(-0.07);
+      g.save(); g.translate(RW / 2, RH / 2);
       g.font = 'bold 44px ui-monospace,Menlo,Consolas,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
       const txt = 'NO STRUCTURAL ANOMALY', tw = g.measureText(txt).width;
       g.fillStyle = 'rgba(0,20,6,0.55)'; g.fillRect(-tw / 2 - 24, -42, tw + 48, 84);
       g.strokeStyle = '#4BFF7A'; g.lineWidth = 4; g.strokeRect(-tw / 2 - 24, -42, tw + 48, 84);
       g.fillStyle = '#4BFF7A'; g.fillText(txt, 0, 2); g.restore();
     } else if (s.result === 'defect') {
-      const txt = 'HAIRLINE CRACK — L ROAD WHEEL ARM · CONF ' + (typeof s.conf === 'number' ? s.conf.toFixed(2) : s.conf);
+      const txt = (s.caption || 'HAIRLINE CRACK — L ROAD WHEEL ARM') + ' · CONF ' + (typeof s.conf === 'number' ? s.conf.toFixed(2) : s.conf);
       g.save(); g.font = 'bold 26px ui-monospace,Menlo,Consolas,monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
       const tw = g.measureText(txt).width;
       g.fillStyle = 'rgba(30,0,0,0.72)'; g.fillRect(RW / 2 - tw / 2 - 20, RH - 70, tw + 40, 48);
@@ -596,6 +628,6 @@ export function createHud(root) {
     setTelemetry, log, setTarget, setProgress, setActions, showResult, showPrompt, updateCountdown,
     setBanner, setHotspots, setConclusion, setAlarm, showReport, showTitle, hideTitle, showIntroTitle,
     showDebrief, hideDebrief, setVisible, setReticleInverted, flash, fade, setView, showPause,
-    setPartBox, showComponents, addPhoto, clearPhotos, markPhoto, showReview, photoCount, photoMarks,
+    setPartBox, setPartBoxes, showComponents, addPhoto, clearPhotos, markPhoto, showReview, photoCount, photoMarks,
   };
 }

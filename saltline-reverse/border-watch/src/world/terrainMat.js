@@ -71,8 +71,7 @@ export function buildControlMap(ctx) {
     const df = Math.hypot(x - FUEL.x, z - FUEL.z);
     if (df < 11) mud = Math.max(mud, 1 - smooth(3.5, 10, df));
     const dt = Math.hypot(x - T.x, z - T.z);
-    if (dt < 24) mud = Math.max(mud, .8 * (1 - smooth(5, 22, dt)));
-    if (z > -104 && z < -50) mud = Math.max(mud, 1 - smooth(2.2, 5.5, Math.abs(x - T.x)));  // approach lane (tank track marks)
+    if (dt < 8) mud = Math.max(mud, .28 * (1 - smooth(2, 8, dt))); // faint scuff under the hull, not a dirt circle
     data[o] = Math.min(255, rd / 12 * 255);
     data[o + 1] = Math.min(255, forest[j * S + i] * 255);
     data[o + 2] = Math.min(255, mud * 255);

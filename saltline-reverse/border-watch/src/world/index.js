@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { WORLD, THERMAL, FLIGHT } from '../config.js';
+import { WORLD, THERMAL, FLIGHT, GAP, gapDist, slotDist } from '../config.js';
 import { rng } from '../../../fresh-map/src/rng.js';
 import { createDrone, createGrass } from '../../../fresh-map/src/assets/procedural.js';
 import { buildTank } from './tank.js';
 import { buildFrontline, inFrontline } from './frontline.js';
+import { buildTracks } from './tracks.js';
 import { buildEnvironment } from './env.js';
 import { applyHdri } from './sky.js';
 import { createTerrainMaterial, buildControlMap } from './terrainMat.js';
@@ -94,7 +95,6 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   const zf = (x) => -150 + 25 * Math.sin(x / 230) + 10 * Math.sin(x / 71);
   const road = [];
   for (let x = -HALF; x <= 360; x += 40) road.push([x, zf(x)]);
-  road.push([392, zf(360) + 12], [408, -100], [417, -84], [420, -66]);
   const roadDist = (x, z) => {
     let best = 1e9;
     for (let i = 0; i < road.length - 1; i++) {
@@ -142,7 +142,7 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
     const rk = 1 - smooth(2.6, 4.2, rd);
     tmp.lerp(dirt, rk * .95);
     // đất trần quanh mục tiêu
-    tmp.lerp(dirt, (1 - smooth(6, 22, dTarget)) * .4);
+    tmp.lerp(dirt, (1 - smooth(4, 9, dTarget)) * .4);
     // wet mud around / under the pond
     const pm = pondMud(x, z);
     if (pm > 0) tmp.lerp(mudC, pm * .8);
@@ -235,34 +235,6 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   scene.add(pondWater);
   const pond = { x: POND.x, z: POND.z, r: POND.r, y: POND.y, depth: POND.depth, radiusAt: POND.radiusAt, mesh: pondWater };
 
-  // ---------- track marks (ribbon theo địa hình) ----------
-  const trackMat = new THREE.MeshLambertMaterial({ color: 0x2a2018, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const trackPts = (side) => {
-    const out = [];
-    for (let i = 0; i <= 24; i++) {
-      const t = i / 24;
-      const z = -100 + t * 47;
-      const x = 420 + side * 1.92 + (1 - t) * (-4 + 5 * Math.sin(t * 3)) * 1;
-      out.push([x, z]);
-    }
-    return out;
-  };
-  for (const side of [-1, 1]) {
-    const pts = trackPts(side), verts = [], idx = [];
-    pts.forEach(([x, z], i) => {
-      for (const o of [-.35, .35]) verts.push(x + o, heightAt(x + o, z) + .05, z);
-      if (i < pts.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-    });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, trackMat);
-    m.name = 'trackmarks'; m.receiveShadow = true; tag(m, THERMAL.GROUND);
-    // đảm bảo normal hướng lên
-    scene.add(m);
-    m.frustumCulled = false;
-  }
-
   // ---------- sky ----------
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(3200, 32, 16),
@@ -333,15 +305,19 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   // M2 env: tree meshes (GLB LODs + procedural far tier / fallback) live in env.js; here only the placement.
   const dm = new THREE.Object3D(), col = new THREE.Color();
   const trees = []; // {x,z,s}
+  // đoạn đầu của vết xích (trước khi vào rừng sâu) rộng hơn để đọc được từ 110 m AGL;
+  // đoạn gần xe vẫn giữ 4 m để tán cây che kín thân xe.
+  const trackClearR = (x) => x < T.x - 60 ? 6.5 : GAP.WIDTH * 0.5;
   const okSpot = (x, z) => {
     if (pondE(x, z) < POND.r + 7) return false;                       // pond + shore
     if (Math.hypot(x - FUEL.x, z - FUEL.z) < 13) return false;       // fuel point
     if (Math.abs(x) > HALF - 5 || Math.abs(z) > HALF - 5) return false;
     if (roadDist(x, z) < 7) return false;
     if (Math.abs(z) < 8 || Math.abs(z - WORLD.FENCE_Z) < 4) return false;
-    if (Math.hypot(x - T.x, z - T.z) < 24) return false; // M1.4: khoảng trống để orbit 75 m nhìn thấy xe
+    if (Math.hypot(x - T.x, z - T.z) < FLIGHT.HIDE_R) return false; // hull fits; surrounding crowns overhang
+    if (gapDist(x, z, T) < trackClearR(x)) return false; // polyline trunk-to-trunk
+    if (slotDist(x, z, T) < GAP.SLOT_HALF) return false; // HOLD→HIDE_R window only
     if (inFrontline(x, z) && (Math.floor(x) * 7 + Math.floor(z) * 13) % 25 !== 0) return false;
-    if (Math.abs(x - T.x) < 5 && z > T.z - 60 && z < T.z + 20) return false;
     return true;
   };
   // M1.2: rừng thưa (~1/5) — cụm cây quanh xe phải nổi bật để CV phát hiện hợp lý
@@ -354,14 +330,31 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
     if (!okSpot(x, z)) continue;
     trees.push({ x, z, s: R.range(.8, 1.5) });
   }
-  const wood = low ? 30 : 50; // cụm nhỏ, xe nằm ở bìa phía nhà (z lớn hơn) của cụm
+  // Dense full-height camo from ~11 m out to CAMO_R on every side, including north and the ingress side.
+  // Uniform radius (not sqrt) so the 11–25 m hide is packed and no grass ring opens a vista.
+  const tight = low ? 70 : 180;
   let w = 0; tries = 0;
-  while (w < wood && tries++ < 20000) {
-    const a = R() * 6.283, d = 24 + Math.sqrt(R()) * 70;
+  while (w < tight && tries++ < 80000) {
+    const a = R() * 6.283, d = 11 + R() * 14; // 11–25 m
     const x = T.x + Math.cos(a) * d, z = T.z + Math.sin(a) * d;
     if (!okSpot(x, z)) continue;
-    if (z > T.z + 8) continue; // bìa cụm: phía biên/nhà để trống
-    trees.push({ x, z, s: R.range(.9, 1.7) }); w++;
+    trees.push({ x, z, s: R.range(1.05, 1.75) }); w++;
+  }
+  const inner = low ? 100 : 260;
+  let wi = 0; tries = 0;
+  while (wi < inner && tries++ < 80000) {
+    const a = R() * 6.283, d = 25 + R() * 25; // 25–50 m
+    const x = T.x + Math.cos(a) * d, z = T.z + Math.sin(a) * d;
+    if (!okSpot(x, z)) continue;
+    trees.push({ x, z, s: R.range(.95, 1.7) }); wi++;
+  }
+  const wood = low ? 140 : 380;
+  let wo = 0; tries = 0;
+  while (wo < wood && tries++ < 100000) {
+    const a = R() * 6.283, d = 50 + R() * (FLIGHT.CAMO_R - 50);
+    const x = T.x + Math.cos(a) * d, z = T.z + Math.sin(a) * d;
+    if (!okSpot(x, z)) continue;
+    trees.push({ x, z, s: R.range(.95, 1.7) }); wo++;
   }
   // M1.4: dải rừng tiếp cận phía địch — drone mở màn bay thấp, nhanh trên tán rừng này; chừa khoảng trống quanh xe
   const band = low ? 450 : 1100;
@@ -402,8 +395,49 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
       trees.push({ x, z, s: R.range(.8, 1.55) }); k++;
     }
   }
-  // M2 env: the two canopy trees at the tank nose are gone (they hid TRACKS/TURRET in the photo pass).
-  // Trees near the tank are additionally height-limited in env.js so no crown crosses the orbit line of sight.
+  // Pack the former east avenue (40–110 m) and the west backstop so the hold view is a short
+  // window with canopy behind the hull — not a grass boulevard. Slot-edge trunks crowd the frame.
+  {
+    const cell = 5.2, minD = 4.4, grid = new Map();
+    const key = (x, z) => Math.floor(x / cell) * 4096 + Math.floor(z / cell);
+    const addG = (x, z) => { const kk = key(x, z); (grid.get(kk) || grid.set(kk, []).get(kk)).push(x, z); };
+    for (const t of trees) addG(t.x, t.z);
+    const near = (x, z) => {
+      const cx = Math.floor(x / cell), cz = Math.floor(z / cell);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const a = grid.get((cx + i) * 4096 + cz + j); if (!a) continue;
+        for (let q = 0; q < a.length; q += 2) if (Math.hypot(a[q] - x, a[q + 1] - z) < minD) return true;
+      }
+      return false;
+    };
+    const plant = (x, z, s) => { if (!okSpot(x, z) || near(x, z)) return false; addG(x, z); trees.push({ x, z, s }); return true; };
+    const eastN = low ? 90 : 320;
+    let ke = 0, te = 0;
+    while (ke < eastN && te++ < 140000) {
+      const x = T.x + 40 + R() * 70, z = T.z + R.range(-55, 55);
+      if (plant(x, z, R.range(1.05, 1.8))) ke++;
+    }
+    const westN = low ? 60 : 180;
+    let kw = 0, tw = 0;
+    while (kw < westN && tw++ < 90000) {
+      const x = T.x + R.range(-75, -10), z = T.z + R.range(-45, 45);
+      if (plant(x, z, R.range(1.05, 1.8))) kw++;
+    }
+    const hold = GAP.PTS[GAP.HOLD_I];
+    const hr = Math.hypot(hold.dx, hold.dz) || 1;
+    const hx = T.x + hold.dx, hz = T.z + hold.dz;
+    const ix = T.x + hold.dx * (FLIGHT.HIDE_R / hr), iz = T.z + hold.dz * (FLIGHT.HIDE_R / hr);
+    const sdx = ix - hx, sdz = iz - hz, slen = Math.hypot(sdx, sdz) || 1;
+    const nx = -sdz / slen, nz = sdx / slen;
+    for (const side of [-1, 1]) {
+      for (let s = 0; s <= 10; s++) {
+        const t = s / 10;
+        const d = GAP.SLOT_HALF + 1.1 + R.range(0, 2.2);
+        plant(hx + sdx * t + nx * side * d, hz + sdz * t + nz * side * d, R.range(1.2, 1.85));
+      }
+    }
+  }
+  // No inner clearing. Camo-ring trees stay full height (env.js does not clamp).
   const canopy = [];
 
   // ---------- terrain PBR splat (needs the tree list for the forest-floor density) ----------
@@ -421,9 +455,10 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
     if (Math.abs(x) > HALF - 5 || Math.abs(z) > HALF - 5) return false;
     if (roadDist(x, z) < 5.5) return false;
     if (Math.abs(z) < 6 || Math.abs(z - WORLD.FENCE_Z) < 3) return false;
-    if (Math.hypot(x - T.x, z - T.z) < 9) return false;
+    if (Math.hypot(x - T.x, z - T.z) < FLIGHT.HIDE_R) return false;
+    if (gapDist(x, z, T) < trackClearR(x)) return false; // keep the trail clear; shrubs go on the edges
+    if (slotDist(x, z, T) < GAP.SLOT_HALF) return false;
     if (inFrontline(x, z, 8)) return false;
-    if (Math.abs(x - T.x) < 6 && z > T.z - 62 && z < T.z + 20) return false; // road + track marks lane
     if (pondE(x, z) < POND.r + 3) return false;
     if (Math.hypot(x - FUEL.x, z - FUEL.z) < 11) return false;
     return true;
@@ -439,7 +474,7 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
   // Also hidden: the front line (trenches, bunkers, craters), border posts / fence, grass tuft field.
   const reflHide = [];
   water.setReflectionHide((dist) => {
-    if (!reflHide.length) reflHide.push(frontline.group, bp, fp, wire, grass, tufts.mesh, dust, farGround);
+    if (!reflHide.length) reflHide.push(frontline.group, tracks, bp, fp, wire, grass, tufts.mesh, dust, farGround);
     return reflHide.concat(env.group.children.filter((m) => {
       if (!m.isMesh) return false;
       const t = /^trees\d+_L(\d)_/.exec(m.name);
@@ -489,6 +524,7 @@ export async function buildWorld({ seed = 4207, quality = 'high' } = {}) {
 
   // ---------- tiền tuyến ----------
   const frontline = buildFrontline({ THREE, scene, heightAt, rng: rng(seed + 501), quality });
+  const tracks = buildTracks({ THREE, scene, heightAt, target: T, low });
 
   // ---------- tank ----------
   const tk = buildTank(seed, typeof window !== 'undefined' ? window.__assets : null);

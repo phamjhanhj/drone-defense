@@ -8,7 +8,8 @@
       "module": "http.server",
       "args": ["8000", "--bind", "127.0.0.1"],
       "cwd": "${workspaceFolder}/saltline-reverse/border-watch/dist",
-      "console": "integratedTerminal"
+      "console": "internalConsole",
+      "preLaunchTask": "build border-watch"
     }
   ]
 }

@@ -1,10 +1,57 @@
 // Tiền tuyến phía nhà: hào, bao cát, hầm, hố cối, rào thép gai, đường mòn, hố bom.
 // Toàn bộ procedural; vùng x ∈ [-700,-120], z ∈ [60,190].
+import * as THREE from 'three';
 import { THERMAL } from '../config.js';
 
 export const FRONT = { x0: -700, x1: -120, z0: 60, z1: 190 };
 export const inFrontline = (x, z, pad = 0) =>
   x > FRONT.x0 - pad && x < FRONT.x1 + pad && z > FRONT.z0 - pad && z < FRONT.z1 + pad;
+
+// Helper dùng chung cho tiền tuyến và vết bánh xích: dải bám theo heightAt().
+export const poly = (o) => ({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...o });
+
+// lấy mẫu polyline theo bước đều, trả về frame {x,z,tx,tz,nx,nz}; n = (-tz, tx)
+export const frames = (pts, step) => {
+  const p = [{ x: pts[0][0], z: pts[0][1] }];
+  let need = step;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    let d = 0;
+    while (d + need <= len) { d += need; const t = d / len; p.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t }); need = step; }
+    need -= len - d;
+  }
+  for (let i = 0; i < p.length; i++) {
+    const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)];
+    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    p[i].tx = (b.x - a.x) / l; p[i].tz = (b.z - a.z) / l; p[i].nx = -p[i].tz; p[i].nz = p[i].tx;
+  }
+  return p;
+};
+
+export const geoFrom = (verts, idx) => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+};
+
+// profile = [[offset, height], ...]; ghi thêm vào verts/idx
+export const addStrip = (fr, profile, side, yBase, heightAt, verts, idx) => {
+  const k = profile.length, base = verts.length / 3;
+  fr.forEach((f, i) => {
+    for (const [o, h] of profile) {
+      const x = f.x + side * f.nx * o, z = f.z + side * f.nz * o;
+      verts.push(x, heightAt(x, z) + yBase + h, z);
+    }
+    if (i < fr.length - 1) {
+      for (let j = 0; j < k - 1; j++) {
+        const a = base + i * k + j, b = a + k;
+        idx.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  });
+};
 
 export function buildFrontline({ THREE, scene, heightAt, rng, quality = 'high' }) {
   const low = quality === 'low';
@@ -21,7 +68,6 @@ export function buildFrontline({ THREE, scene, heightAt, rng, quality = 'high' }
     group.add(m);
     return m;
   };
-  const poly = (o) => ({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...o });
   const earthMat = new THREE.MeshStandardMaterial({ color: 0x6f5a40, roughness: 1, side: THREE.DoubleSide });
   const floorMat = new THREE.MeshLambertMaterial(poly({ color: 0x1f1913, side: THREE.DoubleSide }));
   const trailMat = new THREE.MeshLambertMaterial(poly({ color: 0xa8926f, side: THREE.DoubleSide }));
@@ -32,46 +78,6 @@ export function buildFrontline({ THREE, scene, heightAt, rng, quality = 'high' }
   const crateMat = new THREE.MeshStandardMaterial({ color: 0x5b6342, roughness: .9 });
 
   // ---------- helpers ----------
-  // lấy mẫu polyline theo bước đều, trả về frame {x,z,tx,tz,nx,nz}; n = (-tz, tx) (hướng về phía nhà khi đi +X)
-  const frames = (pts, step) => {
-    const p = [{ x: pts[0][0], z: pts[0][1] }];
-    let need = step;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
-      const len = Math.hypot(bx - ax, bz - az);
-      let d = 0;
-      while (d + need <= len) { d += need; const t = d / len; p.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t }); need = step; }
-      need -= len - d;
-    }
-    for (let i = 0; i < p.length; i++) {
-      const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)];
-      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-      p[i].tx = (b.x - a.x) / l; p[i].tz = (b.z - a.z) / l; p[i].nx = -p[i].tz; p[i].nz = p[i].tx;
-    }
-    return p;
-  };
-  const geoFrom = (verts, idx) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    g.setIndex(idx); g.computeVertexNormals();
-    return g;
-  };
-  // dải theo địa hình: profile = [[offset, height], ...]; ghi thêm vào verts/idx
-  const addStrip = (fr, profile, side, yBase, verts, idx) => {
-    const k = profile.length, base = verts.length / 3;
-    fr.forEach((f, i) => {
-      for (const [o, h] of profile) {
-        const x = f.x + side * f.nx * o, z = f.z + side * f.nz * o;
-        verts.push(x, heightAt(x, z) + yBase + h, z);
-      }
-      if (i < fr.length - 1) {
-        for (let j = 0; j < k - 1; j++) {
-          const a = base + i * k + j, b = a + k;
-          idx.push(a, b, a + 1, a + 1, b, b + 1);
-        }
-      }
-    });
-  };
 
   // ---------- bao cát (instanced, dùng chung) ----------
   const bags = []; // {x,y,z,yaw,s}
@@ -88,11 +94,11 @@ export function buildFrontline({ THREE, scene, heightAt, rng, quality = 'high' }
     trenches.push(pts);
     const fr = frames(pts, 3);
     const fv = [], fi = [];
-    addStrip(fr, [[-.95, 0], [.95, 0]], 1, .14, fv, fi);
+    addStrip(fr, [[-.95, 0], [.95, 0]], 1, .14, heightAt, fv, fi);
     mk(geoFrom(fv, fi), floorMat, 'trench_floor', G, false, true);
     for (const side of [-1, 1]) {
       const v = [], ix = [];
-      addStrip(fr, [[.9, .05], [1.3, 1.0], [1.9, 1.0], [3.0, .03]], side, 0, v, ix);
+      addStrip(fr, [[.9, .05], [1.3, 1.0], [1.9, 1.0], [3.0, .03]], side, 0, heightAt, v, ix);
       const m = mk(geoFrom(v, ix), earthMat, side < 0 ? 'parapet_front' : 'parapet_rear', G, true, true);
       m.frustumCulled = false;
     }
@@ -240,7 +246,7 @@ export function buildFrontline({ THREE, scene, heightAt, rng, quality = 'high' }
       const fr = frames(pth, 3);
       // meander nhẹ
       fr.forEach((f, i) => { const w = Math.sin(i * .6 + f.x * .05) * .5; f.x += f.nx * w; f.z += f.nz * w; });
-      addStrip(fr, [[-.8, 0], [.8, 0]], 1, .17, v, ix);
+      addStrip(fr, [[-.8, 0], [.8, 0]], 1, .17, heightAt, v, ix);
     }
     const m = mk(geoFrom(v, ix), trailMat, 'trails', G, false, true);
     m.frustumCulled = false;

@@ -15,10 +15,11 @@ function smokeTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
-  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(232,234,228,.9)');
-  gr.addColorStop(0.45, 'rgba(210,213,206,.55)');
-  gr.addColorStop(1, 'rgba(190,193,186,0)');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0.00, 'rgba(255,255,255,0.50)');
+  gr.addColorStop(0.35, 'rgba(246,247,244,0.22)');
+  gr.addColorStop(0.70, 'rgba(232,235,230,0.06)');
+  gr.addColorStop(1.00, 'rgba(255,255,255,0)');
   g.fillStyle = gr;
   g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
@@ -38,23 +39,8 @@ function bugMesh() {
   ant.position.set(-0.08, 0.1, 0);
   ant.rotation.z = 0.35;
   ant.userData.irSkip = true;
-  // beacon vòng đỏ: mesh (không phải sprite) để chắc chắn hiển thị sau post-processing; depthTest:false
-  // nên vẫn đọc được khi chip bị tán lá/khói che một phần. Bug group quay y=90° → mặt vòng hướng +X ra ngoài.
-  const glow = new THREE.Group();
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0xff3b2a, transparent: true, depthTest: false, depthWrite: false,
-    side: THREE.DoubleSide, blending: THREE.AdditiveBlending, opacity: 0.9,
-  });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.3, 24), ringMat);
-  ring.renderOrder = 25; ring.userData.irSkip = true;
-  const core = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), ringMat);
-  core.position.z = 0.01; core.renderOrder = 25; core.userData.irSkip = true;
-  glow.add(ring, core);
-  glow.position.set(0.06, 0.1, 0);
-  g.add(body, led, ant, glow);
+  g.add(body, led, ant);
   g.userData.led = led;
-  g.userData.glow = glow;
-  g.userData.glowMat = ringMat;
   return g;
 }
 
@@ -145,31 +131,60 @@ export function createEngage({ scene, world }) {
   function clearPlan() { disposePlan(); }
 
   // ---------- khói ----------
-  function spawnSmoke(center, wind, count = 6) {
-    for (let i = 0; i < count; i++) {
+  // Hull ellipsoid around the vehicle. `facing` is ignored (no camera wall).
+  let smokeVeil = 1;
+  function puffLifeFade(u) { return u < 0.88 ? 1 : 1 - ease((u - 0.88) / 0.12); }
+  function applyPuffOpacity(p) {
+    p.s.material.opacity = p.baseOpacity * puffLifeFade(p.age / p.life) * p.fade * smokeVeil;
+  }
+  function spawnSmoke(center, wind, count = 6, facing = null) {
+    void facing;
+    const gy = center.y - 1.2;
+    const addPuff = (pos, size, opacity) => {
       const m = new THREE.SpriteMaterial({
-        map: smokeTex, color: 0xc9ccc4, transparent: true, depthWrite: false,
-        opacity: 0.5 + rnd() * 0.18, rotation: rnd() * Math.PI * 2,
+        map: smokeTex, color: 0xf4f6f2, transparent: true,
+        blending: THREE.NormalBlending, depthTest: true, depthWrite: false,
+        opacity, rotation: rnd() * Math.PI * 2,
       });
       const s = new THREE.Sprite(m);
-      s.position.copy(center)
-        .add(new THREE.Vector3((rnd() - 0.5) * 9, 0.9 + rnd() * 2.4, (rnd() - 0.5) * 9));
-      const size = 4 + rnd() * 4;
+      s.position.copy(pos);
       s.scale.setScalar(size);
       s.userData.irSkip = true; s.renderOrder = 12;
       root.add(s);
-      puffs.push({
-        s, age: 0, life: 5.5 + rnd() * 2.5, size,
-        baseOpacity: m.opacity,
-        vel: new THREE.Vector3((rnd() - 0.5) * 1.4, 0.55 + rnd() * 0.9, (rnd() - 0.5) * 1.4),
+      const p = {
+        s, age: 0, life: 24 + rnd() * 6, size,
+        baseOpacity: opacity,
+        vel: new THREE.Vector3((rnd() - 0.5) * 0.08, 0.06 + rnd() * 0.12, (rnd() - 0.5) * 0.08),
         wind: wind ? wind.clone() : new THREE.Vector3(),
         fade: 1,
-      });
+      };
+      applyPuffOpacity(p);
+      puffs.push(p);
+    };
+    for (let i = 0; i < count; i++) {
+      const cap = rnd() < 0.30;
+      const pos = cap
+        ? new THREE.Vector3(
+            center.x + (rnd() - 0.5) * 3.6,
+            gy + 2.6 + rnd() * 1.8,
+            center.z + (rnd() - 0.5) * 6,
+          )
+        : new THREE.Vector3(
+            center.x + (rnd() - 0.5) * 6.4,
+            gy + 0.3 + rnd() * 3.6,
+            center.z + (rnd() - 0.5) * 10,
+          );
+      addPuff(pos, 3.6 + rnd() * 1.6, 0.45 + rnd() * 0.17);
     }
   }
 
-  // Re-lock dùng IR xuyên khói → khói mỏng đi nhanh hơn.
-  function thinSmoke() { for (const p of puffs) p.fade = Math.min(p.fade, 0.45); }
+  function setSmokeVeil(k) {
+    smokeVeil = k;
+    for (const p of puffs) applyPuffOpacity(p);
+  }
+
+  // Kept so older callers still compile; the played sequence never thins the cloud.
+  function thinSmoke() {}
 
   function disposePuff(p) {
     root.remove(p.s);
@@ -236,7 +251,7 @@ export function createEngage({ scene, world }) {
   function attachBug(worldPos) {
     const tank = world && world.target && world.target.root;
     const bug = bugMesh();
-    bug.scale.setScalar(1.5);
+    bug.scale.setScalar(2.0); // không còn vòng beacon → phóng nhẹ để vẫn nhìn rõ thân bọ
     if (tank) {
       tank.updateWorldMatrix(true, false);
       const local = tank.worldToLocal(worldPos.clone());
@@ -270,16 +285,15 @@ export function createEngage({ scene, world }) {
       plan.ring.scale.setScalar(1 + 0.08 * Math.sin(t * 6 + 1));
     }
 
-    // khói: lớn dần, trôi theo gió, tan dần
+    // khói: size cố định, trôi theo gió, tan dần
     for (let i = puffs.length - 1; i >= 0; i--) {
       const p = puffs[i];
       p.age += dt;
       const u = p.age / p.life;
       if (u >= 1) { disposePuff(p); puffs.splice(i, 1); continue; }
-      p.s.position.addScaledVector(p.vel, dt).addScaledVector(p.wind, dt * 0.4 * p.fade);
-      p.s.scale.setScalar(p.size * (0.75 + 2.2 * ease(u)));
-      const fadeOut = 1 - ease((u - 0.45) / 0.55);
-      p.s.material.opacity = p.baseOpacity * fadeOut * p.fade;
+      p.s.position.addScaledVector(p.vel, dt).addScaledVector(p.wind, dt * 0.12 * p.fade);
+      p.s.scale.setScalar(p.size);
+      applyPuffOpacity(p);
       p.s.material.rotation += dt * 0.05;
     }
 
@@ -298,21 +312,15 @@ export function createEngage({ scene, world }) {
       }
     }
 
-    // LED chip nhấp nháy sau khi gắn; vòng beacon luôn sáng (pulse) để không có frame nào "mất dấu" chip
-    if (attached) {
-      const on = Math.floor(t * 2.2) % 2 === 0;
-      attached.userData.led.visible = on;
-      const pulse = 0.5 + 0.5 * Math.sin(t * 7);
-      attached.userData.glow.visible = true;
-      attached.userData.glow.scale.setScalar(0.85 + 0.3 * pulse);
-      attached.userData.glowMat.opacity = 0.45 + 0.5 * pulse;
-    }
+    // LED chip nhấp nháy sau khi gắn — không có vòng beacon phát sáng liên tục
+    if (attached) attached.userData.led.visible = Math.floor(t * 2.2) % 2 === 0;
   }
 
   function bugLanded() { return landed; }
 
   function reset() {
     disposePlan(); disposeDrop(); clearDrop();
+    smokeVeil = 1;
     for (const p of puffs) disposePuff(p);
     puffs.length = 0;
     if (projectile) { root.remove(projectile.mesh); projectile = null; }
@@ -322,7 +330,7 @@ export function createEngage({ scene, world }) {
 
   return {
     setPlan, setPlanProgress, clearPlan,
-    spawnSmoke, thinSmoke,
+    spawnSmoke, thinSmoke, setSmokeVeil,
     drawDrop, setDropProgress, clearDrop,
     throwBug, bugLanded,
     update, reset,

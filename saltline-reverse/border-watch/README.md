@@ -16,9 +16,8 @@ Cần chạy qua HTTP (ES modules + import map trỏ `../fresh-map/node_modules/
 
 | Phím | Tác dụng |
 |---|---|
-| Click / `SPACE` | Nút chính (quét; APPROACH ở B3; **START ENGAGE** ở B7) |
-| `A` | RAISE ALERT ở B7 |
-| `X` | Nút phụ (HOLD ở B3; CONTINUE MONITORING ở B7) |
+| Click / `SPACE` | Nút chính (quét; **START ENGAGE** ở B7) |
+| `X` | Nút phụ (CONTINUE MONITORING ở B7) |
 | Kéo chuột | Xoay gimbal (chỉ khi đang quét / theo dõi) |
 | Wheel | Zoom 1–12× |
 | `1` / `2` | EO / IR (khi không đang quét) |
@@ -28,21 +27,21 @@ Cần chạy qua HTTP (ES modules + import map trỏ `../fresh-map/node_modules/
 
 | Tham số | Tác dụng |
 |---|---|
-| `?beat=REVIEW` | Nhảy thẳng vào beat (`TITLE INGRESS CONTACT TURN SCAN_3D SCAN_IR PHOTO CLASSIFIED REVIEW B7 B7_HOLD B7_ALERT ENGAGE_PLAN ENGAGE_MOVE ENGAGE_RELOCK ENGAGE_WIND ENGAGE_DIVE DEBRIEF`) |
+| `?beat=TRACK_SPOT` | Nhảy thẳng vào beat (`TITLE INGRESS TRACK_SPOT TRACK_APPROACH TRACK_FOLLOW SCAN_3D SCAN_IR CLOSE PHOTO CLASSIFIED REVIEW B7 B7_HOLD B7_ALERT ENGAGE_APPROACH ENGAGE_SMOKE ENGAGE_HEAT ENGAGE_FRAME ENGAGE_MARK ENGAGE_DIVE DEBRIEF`); alias cũ `CONTACT/TURN/WEAVE` vẫn nhận |
 | `?fast=1` | Thời gian ×4 |
 | `?q=low` | Máy yếu: ít cây, không shadow, pixel ratio 1 |
 | `?seed=4207` | Seed terrain/cây |
-| `?autoplay=1\|2\|3&sim=1` | Kiểm thử headless: tự chơi (1 = CONTINUE→ALERT; 2 = ALERT ngay; **3 = START ENGAGE → tracking bug**); `&stopAt=ENGAGE_DIVE&stopT=4` dừng để chụp |
+| `?autoplay=1\|2\|3&sim=1` | Kiểm thử headless: tự chơi (1 = CONTINUE→ALERT; 2 = ALERT ngay; **3 = START ENGAGE → tracking bug**); `&stopAt=TRACK_SPOT\|TRACK_FOLLOW\|PHOTO\|ENGAGE_MARK\|ENGAGE_DIVE&stopT=…` dừng để chụp |
 
 ## Cấu trúc
 
 | File | Vai trò |
 |---|---|
 | `src/config.js` | **Mọi hằng số cân chỉnh** (GDD §4–§8): khoảng cách, thời gian, nhiệt độ, trọng số confidence, sương… |
-| `src/game/flow.js` | State machine B0…DEBRIEF, ATR confidence, QTE B3, lựa chọn B7, nhánh ENGAGE, debug warp |
-| `src/game/engage.js` | Hiệu ứng nhánh ENGAGE: đường mô phỏng cyan, khói, đường rơi theo gió, tracking bug + beacon |
+| `src/game/flow.js` | State machine INGRESS→TRACK_SPOT/APPROACH/FOLLOW→…→DEBRIEF, ATR confidence, lựa chọn B7, nhánh ENGAGE, debug warp |
+| `src/game/engage.js` | Hiệu ứng nhánh ENGAGE: đường mô phỏng cyan, khói, đường rơi theo gió, tracking bug (LED nhấp nháy, không vòng beacon) |
 | `src/game/rig.js` | Drone + gimbal camera (slew, pan, zoom, rung) |
-| `src/world/` | Terrain, cây, biên giới, xe tăng greybox (part có `userData.tempC`) |
+| `src/world/` | Terrain, cây, biên giới, xe tăng greybox, hai vệt bánh xích (`tracks.js`, đường tâm lấy từ `GAP.PTS`) |
 | `src/sensors/` | Post EO/IR, IR white-hot, LIDAR point cloud, 3D scan |
 | `src/ui/` | HUD DOM theo mockup |
 | `src/audio/sfx.js` | Beep/rotor/báo động WebAudio tạm |

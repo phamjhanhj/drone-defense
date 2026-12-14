@@ -132,7 +132,50 @@ function buildHeroTank(seed, gltf) {
   // bộ phận (toạ độ GLB)
   proxy('turret', B(3.4, 1.0, 5.0), 0, 2.5, -1.2);                                 // tháp pháo (kể cả bustle)
   proxy('barrel', B(0.27, 0.27, 3.75), 0, 2.1, 3.2);                               // nòng pháo
-  proxy('hatch', CY(0.36, 0.3), -0.56, 2.45, -1.4, { irOnly: true });              // cửa mở (lỗ tối, ấm hơn)
+  proxy('hatch', CY(0.36, 0.3), -0.56, 2.45, -1.4, { irOnly: true });              // IR hatch well (lỗ tối, ấm hơn)
+  // EO-visible open commander hatch at the same cupola: dark hole + lid hinged ~75°.
+  // East photo stand looks almost horizontally, so a roof-plane hole reads as a closed disc.
+  // Plug the GLB cupola with a black well and hinge the lid around Z so its face points +X.
+  {
+    const voidMat = new THREE.MeshBasicMaterial({
+      color: 0x020201, side: THREE.DoubleSide, depthWrite: true,
+      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    });
+    const olive = new THREE.MeshStandardMaterial({
+      color: 0x4a5540, roughness: 0.82, metalness: 0.22, side: THREE.DoubleSide,
+    });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x2a2e28, roughness: 0.7, metalness: 0.35 });
+    const addHatch = (mesh) => {
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.renderOrder = 3;
+      mesh.userData.tempC = THERMAL.TANK.hatch;
+      mesh.userData.part = 'hatch';
+      parts.hatch.push(mesh); meshes.push(mesh); g.add(mesh);
+    };
+    const hx = -0.56, hy = 2.70, hz = -1.4, hr = 0.48;
+    // Open-ended well (no caps — a capped cylinder reads as a closed lid from 7°).
+    const well = new THREE.Mesh(new THREE.CylinderGeometry(hr, hr * 0.78, 0.32, 22, 1, true), voidMat);
+    well.position.set(hx, hy, hz);
+    addHatch(well);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(hr * 0.78, 22), voidMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(hx, hy - 0.16, hz);
+    addHatch(floor);
+    // Mouth facing the east camera so the opening is a black disc, not a roof-plane ellipse.
+    const mouth = new THREE.Mesh(new THREE.CircleGeometry(hr * 0.82, 22), voidMat);
+    mouth.rotation.y = Math.PI / 2;
+    mouth.position.set(hx + 0.18, hy + 0.02, hz);
+    addHatch(mouth);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(hr, 0.045, 8, 22), rimMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(hx, hy + 0.16, hz);
+    addHatch(ring);
+    // Lid: box billboard facing +X, hinged ~75° (almost vertical).
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.95, 0.95), olive);
+    lid.position.set(hx + 0.22, hy + 0.52, hz);
+    lid.rotation.z = -15 * Math.PI / 180;
+    addHatch(lid);
+  }
   proxy('mg', B(0.39, 0.24, 1.63), -0.45, 3.01, -0.2);                             // súng máy trên nóc (Object_5)
   proxy('engine_deck', B(2.6, 0.08, 1.2), 0, 1.915, -4.35, { irOnly: true });      // lưới tản nhiệt sau tháp
   proxy('engine_deck', B(2.8, 0.55, 0.1), 0, 1.55, -5.1, { irOnly: true });       // lưới tản nhiệt dọc tấm đuôi
@@ -215,10 +258,11 @@ function buildProceduralTank(seed = 91) {
   add('hull', B(3.1, .35, 3.3), olive, 0, 1.62, .7);                   // thượng tầng
   add('turret', new THREE.CylinderGeometry(1.05, 1.2, .62, 12), olive, 0, 2.08, .55); // turret
   add('turret', B(.6, .35, .5), olive, .3, 2.45, .3);                    // cupola
-  // M1.4: nắp cửa chỉ huy mở (bản lề ở mép sau cupola) + lỗ tối
-  add('hatch', new THREE.CylinderGeometry(.17, .17, .025, 14), soot, .3, 2.632, .3);
-  const lidGeo = new THREE.CylinderGeometry(.2, .2, .05, 14); lidGeo.translate(0, 0, .2);
-  add('hatch', lidGeo, olive, .3, 2.65, .08, [-1.75, 0, 0]);
+  // Open commander hatch: dark well + lid hinged ~75° toward +X (east photo stand).
+  add('hatch', new THREE.CylinderGeometry(.17, .17, .04, 14, 1, true), soot, .3, 2.62, .3);
+  add('hatch', new THREE.CircleGeometry(.16, 14), soot, .3, 2.58, .3, [-Math.PI / 2, 0, 0]);
+  add('hatch', new THREE.CircleGeometry(.15, 14), soot, .42, 2.64, .3, [0, Math.PI / 2, 0]);
+  add('hatch', B(.05, .42, .42), olive, .52, 2.84, .3, [0, 0, -15 * Math.PI / 180]);
   // M1.4: súng máy trên nóc (giá + hộp khóa nòng + nòng hướng +Z)
   add('mg', B(.06, .22, .06), steel, -.2, 2.5, .55);
   add('mg', B(.12, .12, .42), steel, -.2, 2.66, .6);
