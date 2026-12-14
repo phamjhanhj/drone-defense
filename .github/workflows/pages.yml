@@ -1,5 +1,6 @@
-# GitHub Pages: trang chọn demo (index.html ở root) + Border Watch (build từ source).
-# Tương đương .gitlab-ci.yml. Cần bật Settings -> Pages -> Source: "GitHub Actions".
+# GitHub Pages: command-ui (Vite build) kèm Border Watch nhúng ở /border-watch/.
+# Border Watch phải build trước vì command-ui chép saltline-reverse/border-watch/dist (xem vite.config.ts).
+# Cần bật Settings -> Pages -> Source: "GitHub Actions".
 name: Deploy to GitHub Pages
 
 on:
@@ -36,15 +37,15 @@ jobs:
           node tools/prep-assets.mjs
           node tools/fetch-polyhaven.mjs
           node build.mjs
-      - name: Assemble site
+      - name: Build command-ui
+        working-directory: command-ui
         run: |
-          mkdir -p public/border-watch
-          cp index.html public/index.html
-          cp -r $BW/dist public/border-watch/dist
-          touch public/.nojekyll
+          npm ci
+          npm run build
+          touch dist/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: public
+          path: command-ui/dist
 
   deploy:
     needs: build
