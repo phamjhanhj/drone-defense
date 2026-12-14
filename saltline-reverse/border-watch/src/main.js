@@ -113,7 +113,7 @@ try {
     const c2 = out.getContext('2d');
     c2.drawImage(canvas, (W - cw) / 2, (H - ch) / 2, cw, ch, 0, 0, OW, OH);
     // tâm nhỏ kiểu ảnh trinh sát
-    c2.strokeStyle = 'rgba(95,227,255,.8)'; c2.lineWidth = 1;
+    c2.strokeStyle = 'rgba(255,106,31,.8)'; c2.lineWidth = 1;
     c2.beginPath(); c2.moveTo(OW / 2 - 10, OH / 2); c2.lineTo(OW / 2 + 10, OH / 2); c2.moveTo(OW / 2, OH / 2 - 10); c2.lineTo(OW / 2, OH / 2 + 10); c2.stroke();
     hud.addPhoto(out, req.label, { marks });
     if (params.debug) console.log(`[photo] ${req.label} ${(performance.now() - t0).toFixed(0)} ms`);

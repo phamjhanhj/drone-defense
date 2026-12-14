@@ -258,9 +258,9 @@ Giờ trong game bắt đầu **13:20:00** ở B0 và chạy theo thời gian th
 | Pause overlay | `PAUSED` + `[ RESUME ]` `[ RESTART ]` + danh sách phím (mục 11) | Mở bằng `ESC`/`P`; làm mờ nền; HUD/logic/âm thanh dừng, render tiếp tục |
 
 ### 9.3 Phong cách
-- Font: monospace hệ thống (`ui-monospace, Menlo`), chữ hoa, letter-spacing 0.08em.
-- Màu: xanh lục phosphor `#9CFFB0` (HUD), hổ phách `#FFB347` (cảnh báo), đỏ `#FF4A3D` (alert), cyan `#5FE3FF` (3D/LIDAR). Nền panel `rgba(6,10,8,0.55)`.
-- Không bo góc, viền 1 px.
+- Đồng bộ hệ thị giác của `command-ui`: `JetBrains Mono` cho số/telemetry, `Inter` cho tiêu đề; chữ hoa, letter-spacing 0.08–0.1em.
+- Palette: nền `#0b0c0e`, nhấn cam `#ff6a1f` (trạng thái chủ động/quét/tiến trình), chữ `#ececea` / tiêu đề `#f4f4f2`, nhãn `#9a9da3` / mờ `#7b7e84`, hổ phách `#ffb547` (cảnh báo), xanh `#8bd450` (tốt), đỏ `#ff4b4b` (alert). Cyan `#5FE3FF` chỉ còn trong scene 3D/LIDAR, không dùng ở HUD.
+- Panel kính: nền `rgba(22,24,27,.86)`, viền `1px rgba(255,255,255,.08)`, bo góc `10px`, `box-shadow 0 4px 18px rgba(0,0,0,.45)`, `backdrop-filter: blur(10px)`. Nút bo `8px`, viền/nền theo trạng thái cam / hổ phách / đỏ.
 
 ### 9.4 Report card (B7)
 ```
