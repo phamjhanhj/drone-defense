@@ -27,7 +27,7 @@ export function sparkline(vals: number[]): SVGSVGElement {
 const ROWS = [
   { label: 'Airspeed', key: 'speedMs', k: 3.6, unit: 'km/h', dec: 1 },
   { label: 'Altitude', key: 'altM', k: 1, unit: 'm', dec: 0 },
-  { label: 'Pin', key: 'batteryPct', k: 1, unit: '%', dec: 0 },
+  { label: 'Battery', key: 'batteryPct', k: 1, unit: '%', dec: 0 },
   { label: 'RSSI', key: 'rssiDbm', k: 1, unit: 'dBm', dec: 0 },
 ] as const;
 
@@ -51,7 +51,7 @@ export function mountTelemetry(root: HTMLElement, store: DroneStore) {
     const d = state.selected ? store.get(state.selected) : undefined;
     pow.hidden = !d;
     if (!d) {
-      tbody.replaceChildren(el('div', 'hint', 'Chọn một UAV trong FLEET LIST hoặc trên bản đồ để xem telemetry.'));
+      tbody.replaceChildren(el('div', 'hint', 'Select a UAV in the FLEET LIST or on the map to view telemetry.'));
       return;
     }
     tbody.replaceChildren(...ROWS.map((r) => {
@@ -63,10 +63,10 @@ export function mountTelemetry(root: HTMLElement, store: DroneStore) {
     }));
     kv.replaceChildren(
       ...[
-        ['Nhiệt độ', `${d.tempC.toFixed(0)} °C`],
-        ['GPS', `${d.gpsSats} vệ tinh`],
-        ['Liên kết', d.link === 'good' ? 'TỐT' : d.link === 'degraded' ? 'YẾU' : 'MẤT'],
-        ['Hướng', `${String(Math.round(d.headingDeg) % 360).padStart(3, '0')}°`],
+        ['Temperature', `${d.tempC.toFixed(0)} °C`],
+        ['GPS', `${d.gpsSats} satellites`],
+        ['Link', d.link === 'good' ? 'GOOD' : d.link === 'degraded' ? 'WEAK' : 'LOST'],
+        ['Heading', `${String(Math.round(d.headingDeg) % 360).padStart(3, '0')}°`],
       ].flatMap(([k, v]) => [el('span', '', k), el('b', '', v)]),
     );
     bbFill.style.width = `${d.batteryPct}%`;

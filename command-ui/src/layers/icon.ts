@@ -1,4 +1,4 @@
-/** Icon drone SVG (mũi nhọn chỉ hướng Bắc; billboard xoay theo heading). Cache theo màu. */
+/** Drone SVG icon (pointed nose faces North; billboard rotates with heading). Cached by colour. */
 const cache = new Map<string, string>();
 
 export function droneIconUrl(hex: string, lost = false): string {

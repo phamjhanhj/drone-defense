@@ -1,10 +1,10 @@
 /**
- * Lớp địa lý Ukraine — theo rassvet-tracker `eovi-demo/src/layers/defs/geo.ts` (bố cục app):
- *  - `ua`: viền Ukraine (gồm Crimea) màu đặc trung tính, không glow;
- *  - `oblasts`: ranh giới + tên 27 oblast (geoBoundaries UKR ADM1, `src/data/ua-admin.json`);
- *  - `cities`: thành phố chính.
- * Mỗi nhóm là một CustomDataSource riêng → bật/tắt bằng `ds.show`; độ mờ: gán lại màu hằng (không dùng CallbackProperty
- * cho hàng trăm polyline tĩnh). Nguồn: © OpenStreetMap contributors (ODbL) via geoBoundaries.
+ * Ukraine geography layer — after rassvet-tracker `eovi-demo/src/layers/defs/geo.ts` (app layout):
+ *  - `ua`: Ukraine outline (including Crimea) in a neutral solid colour, no glow;
+ *  - `oblasts`: borders + names of the 27 oblasts (geoBoundaries UKR ADM1, `src/data/ua-admin.json`);
+ *  - `cities`: major cities.
+ * Each group is its own CustomDataSource → toggled via `ds.show`; opacity: reassign constant colours (no CallbackProperty
+ * for hundreds of static polylines). Source: © OpenStreetMap contributors (ODbL) via geoBoundaries.
  */
 import { Color, ColorMaterialProperty, ConstantProperty, Credit, CustomDataSource, type Entity, type Viewer } from 'cesium';
 import { bus } from '../core';
@@ -20,7 +20,7 @@ export { CITIES };
 const shortName = (n: string) => n.replace(/ Oblast$/, '').replace('Autonomous Republic of Crimea', 'Crimea')
   .replace('Odessa', 'Odesa').replace('Zaporizhia', 'Zaporizhzhia').toUpperCase();
 
-/** Ghi nhớ màu gốc của từng entity để áp độ mờ. */
+/** Remember each entity's original colour so opacity can be applied. */
 type Tinted = { e: Entity; line?: Color; label?: Color; point?: Color };
 
 export class GeoLayer {
@@ -34,7 +34,7 @@ export class GeoLayer {
       void viewer.dataSources.add(this.ds[id]);
     }
 
-    // viền Ukraine: màu ĐẶC (alpha 1) — bán trong suốt pha với nền làm biên trên đất đậm, trên biển nhạt (ghi chú eovi-demo)
+    // Ukraine outline: SOLID colour (alpha 1) — a translucent line blends with the basemap, dark over land, pale over sea (eovi-demo note)
     const UA = Color.fromCssColorString('#8fb2c8');
     const ec0 = this.ds.ua.entities;
     const before = ec0.values.length;
@@ -46,7 +46,7 @@ export class GeoLayer {
     const ec1 = this.ds.oblasts.entities;
     for (const o of uaAdmin.oblasts as Oblast[]) {
       for (const r of o.lines) this.tinted.oblasts.push({ e: line(ec1, r.map(([lon, lat]) => P(lon, lat, 3500)), LINE, 1, 0, 4e6), line: LINE });
-      if (o.name === 'Kyiv' || o.name === 'Sevastopol') continue; // nhãn thành phố đã có
+      if (o.name === 'Kyiv' || o.name === 'Sevastopol') continue; // city label already exists
       this.tinted.oblasts.push({ e: lbl(ec1, P(o.label[0], o.label[1], 4000), shortName(o.name), TXT, { size: 10, center: true, far: 2.2e6, near: 1.2e5 }), label: TXT });
     }
 

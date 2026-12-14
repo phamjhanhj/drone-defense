@@ -1,9 +1,9 @@
 /**
- * Lớp "nhiệm vụ" của drone đang chọn, vẽ thẳng trên bản đồ chính (thay cho khung camera nhỏ ở cột phải):
- *  - chùm nón quét từ drone xuống đất (bán kính = `sensorRadiusM`, cùng mô hình với độ phủ);
- *  - dải đã quét (corridor ép xuống mặt đất) dọc vệt bay gần đây = độ phủ theo thời gian;
- *  - đường bay nét đứt LAUNCH → WP… → RTB (hoặc → đích / tâm khu vực) kèm nhãn dạng pill.
- * Đĩa quét dưới drone, vệt bay và model 3D đã có ở `droneLayer.ts`.
+ * "Mission" layer of the selected drone, drawn directly on the main map (replaces the small camera frame in the right column):
+ *  - scan cone from the drone to the ground (radius = `sensorRadiusM`, same model as coverage);
+ *  - scanned swath (corridor clamped to the ground) along the recent trail = coverage over time;
+ *  - dashed flight path LAUNCH → WP… → RTB (or → target / zone centre) with pill-style labels.
+ * The scan disc under the drone, trail and 3D model are in `droneLayer.ts`.
  */
 import {
   CallbackProperty,
@@ -31,7 +31,7 @@ import { layers } from './layerState';
 
 export interface Stop { ll: LL; label: string; kind: 'launch' | 'wp' | 'rtb' | 'tgt' }
 
-/** Chuỗi điểm của tuyến: LAUNCH → WP… → RTB (nhiệm vụ) / LAUNCH → đích (goto, hold) / LAUNCH → tâm khu vực (tuần tra). */
+/** Sequence of route points: LAUNCH → WP… → RTB (mission) / LAUNCH → target (goto, hold) / LAUNCH → zone centre (patrol). */
 export function routeOf(d: Drone): Stop[] {
   const z = zoneById(d.zoneId);
   const out: Stop[] = [];
@@ -62,7 +62,7 @@ export class MissionLayer {
     const cur = () => (state.selected ? store.get(state.selected) : undefined);
     const on = () => layers.on('footprints') || layers.on('trails');
 
-    // --- chùm nón quét ---
+    // --- scan cone ---
     const pose = () => {
       const d = cur();
       const p = d ? store.interp(d.id) : null;
@@ -87,14 +87,14 @@ export class MissionLayer {
       },
     });
 
-    // --- dải đã quét (độ phủ theo vệt bay) ---
+    // --- scanned swath (coverage along the trail) ---
     const swath = this.ds.entities.add({
       id: 'mission:swath',
       show: false,
       corridor: { positions: [], width: 800, material: new ColorMaterialProperty(ORANGE.withAlpha(0.13)), cornerType: CornerType.ROUNDED },
     });
 
-    // --- đường bay kế hoạch ---
+    // --- planned flight path ---
     const route = this.ds.entities.add({
       id: 'mission:route',
       show: false,

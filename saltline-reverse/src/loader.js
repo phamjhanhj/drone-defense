@@ -40,15 +40,15 @@ export function loadSaltlineRuntime() {
   if (pending) return pending;
   pending = (async () => {
     const res = await fetch(SOURCE);
-    if (!res.ok) throw new Error(`Không đọc được ${SOURCE}: HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`Could not read ${SOURCE}: HTTP ${res.status}`);
     const html = await res.text();
 
     const style = html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
     const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-    if (!style) throw new Error('Không tìm thấy <style> trong bundle gốc');
-    if (!script) throw new Error('Không tìm thấy <script> trong bundle gốc');
+    if (!style) throw new Error('Could not find <style> in the original bundle');
+    if (!script) throw new Error('Could not find <script> in the original bundle');
     if (!script.includes(BOOT_CALL)) {
-      throw new Error('Không tìm thấy lệnh boot cuối cùng — bản gốc có thể đã đổi');
+      throw new Error('Could not find the final boot statement — the original may have changed');
     }
 
     const styleEl = document.createElement('style');
@@ -62,7 +62,7 @@ export function loadSaltlineRuntime() {
     scriptEl.textContent = patched;
     document.head.appendChild(scriptEl);
 
-    if (!window.__SL) throw new Error('Bundle chạy xong nhưng không expose window.__SL');
+    if (!window.__SL) throw new Error('Bundle ran but did not expose window.__SL');
     return window.__SL;
   })();
   return pending;

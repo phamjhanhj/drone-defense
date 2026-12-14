@@ -1,6 +1,6 @@
 /**
- * Hiệu ứng bản đồ — port rút gọn từ rassvet-tracker `eovi-demo/src/map/fx.ts`
- * (line, lbl, pulse, packets, outline, perFrame) + `sceneModels.ts` (orientHeading cho model GLB).
+ * Map effects — condensed port from rassvet-tracker `eovi-demo/src/map/fx.ts`
+ * (line, lbl, pulse, packets, outline, perFrame) + `sceneModels.ts` (orientHeading for GLB models).
  */
 import {
   ArcType,
@@ -22,7 +22,7 @@ import {
 
 export const P = (lon: number, lat: number, h = 0) => Cartesian3.fromDegrees(lon, lat, h);
 
-/** Giá trị cố định trong một frame (các CallbackProperty liên quan luôn nhất quán, vd hai bán trục ellipse). */
+/** Value fixed within a frame (related CallbackProperties stay consistent, e.g. both ellipse semi-axes). */
 export function perFrame<T>(fn: () => T): (time?: { dayNumber: number; secondsOfDay: number }) => T {
   let k1 = NaN, k2 = NaN, v: T;
   return (time) => {
@@ -58,8 +58,8 @@ export function lbl(ec: EntityCollection, pos: Cartesian3, text: string, col: Co
 }
 
 /**
- * 3 vòng xung lan toả lệch pha, mờ dần. `h`: độ cao cố định hoặc hàm (vd mặt đất khi bật địa hình — ellipse động không
- * clamp được xuống địa hình nên đặt ở độ cao). `alpha`: hệ số độ mờ của lớp.
+ * 3 phase-shifted expanding pulse rings that fade out. `h`: fixed height or a function (e.g. ground level when terrain is on — a dynamic
+ * ellipse can't be clamped to terrain, so it is placed at a height). `alpha`: layer opacity factor.
  */
 export function pulse(ec: EntityCollection, lon: number, lat: number, r: number, col: Color, h: number | (() => number) = 0, period = 2400, show?: () => boolean, alpha: () => number = () => 1): Entity[] {
   const out: Entity[] = [];
@@ -80,7 +80,7 @@ export function pulse(ec: EntityCollection, lon: number, lat: number, r: number,
   return out;
 }
 
-/** Chấm sáng chạy dọc đoạn a→b (a, b động) — minh hoạ đường truyền dữ liệu. */
+/** Glowing dots travelling along segment a→b (a, b dynamic) — illustrates a data link. */
 export function packets(
   ec: EntityCollection,
   aF: () => Cartesian3 | undefined,
@@ -110,7 +110,7 @@ export function packets(
   return out;
 }
 
-/** Viền một feature GeoJSON (Polygon/MultiPolygon) ở độ cao cố định. */
+/** Outline of a GeoJSON feature (Polygon/MultiPolygon) at a fixed height. */
 export function outline(ec: EntityCollection, geom: { type: string; coordinates: any }, col: Color, h = 3000, w = 3, glow = 0, minLen = 30) {
   const polys = geom.type === 'MultiPolygon' ? geom.coordinates : [geom.coordinates];
   for (const p of polys) {
@@ -120,8 +120,8 @@ export function outline(ec: EntityCollection, geom: { type: string; coordinates:
 }
 
 /**
- * Quaternion cho model GLB (eovi-demo `sceneModels.orientHeading`): mũi theo hướng la bàn, thân thẳng theo pháp tuyến.
- * ModelGraphics đổi trục glTF → Cesium: glTF +X (mũi) → +Y cục bộ, +Y (lên) → +Z, +Z (phải) → +X.
+ * Quaternion for GLB models (eovi-demo `sceneModels.orientHeading`): nose along the compass heading, body upright along the surface normal.
+ * ModelGraphics converts glTF axes → Cesium: glTF +X (nose) → local +Y, +Y (up) → +Z, +Z (right) → +X.
  */
 export function orientHeading(pos: Cartesian3, headingDeg: number, result = new Quaternion()): Quaternion {
   const enu = Transforms.eastNorthUpToFixedFrame(pos);

@@ -45,6 +45,7 @@ function makeCallout(host: HTMLElement, viewer: Viewer, cls: string, stem: numbe
   };
 }
 
+const SHOW_UAV_CARD = false;
 const row = (k: string, v: string) => { const r = el('div', 'r'); r.append(el('span', '', k), el('b', '', v)); return r; };
 const head = (t: string) => el('h4', '', t);
 
@@ -63,7 +64,8 @@ export function mountCallouts(host: HTMLElement, viewer: Viewer, store: DroneSto
     const refresh = now - lastText > 500;
     if (refresh) lastText = now;
 
-    if (d) {
+    // Thẻ UAV (ID + pin) che mất drone → tắt; tên + độ cao đã có nhãn "CALLSIGN · xxx m" ngay trên drone (droneLayer.ts).
+    if (SHOW_UAV_CARD && d) {
       const p = store.interp(d.id);
       if (p) {
         if (refresh) {

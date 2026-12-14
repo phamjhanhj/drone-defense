@@ -5,16 +5,16 @@ import { DroneSim, SIM } from './droneSim';
 
 const drone = (id: string, lon: number, headingDeg: number, altM = 100): Drone => ({ id, callsign: id, type: 'Quadcopter X8', status: 'airborne', lat: 50, lon, headingDeg, altM, speedMs: 15, batteryPct: 80, rssiDbm: -70, gpsSats: 12, link: 'good', missionId: '-', zoneId: 'Z1', tempC: 30, lastSeen: 0, mode: 'patrol', cmdAltM: 100 });
 
-describe('xung đột bay', () => {
-  it('dự báo CPA cho hai drone bay đối đầu', () => {
+describe('flight conflicts', () => {
+  it('predicts CPA for two head-on drones', () => {
     const a = drone('D01', 30, 90), b = drone('D02', 30.008, 270);
     expect(conflicts([a, b])[0]?.kind).toBe('predicted');
   });
-  it('bỏ qua drone bay song song cách nhau 1 km', () => {
+  it('ignores drones flying parallel 1 km apart', () => {
     const a = drone('D01', 30, 90), b = drone('D02', 30.014, 90);
     expect(conflicts([a, b])).toEqual([]);
   });
-  it('bỏ qua drone ở mặt đất và mất liên lạc', () => {
+  it('ignores drones on the ground or with lost link', () => {
     const a = drone('D01', 30, 90), b = { ...drone('D02', 30, 270), status: 'lost' as const };
     expect(conflicts([a, b])).toEqual([]);
   });

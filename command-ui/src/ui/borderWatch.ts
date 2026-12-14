@@ -54,20 +54,20 @@ function build(): LiveOverlay {
   const bar = el('div', 'bw-live-bar');
   const brand = el('span', 'bw-live-brand', '◉ BORDER WATCH');
   const label = el('b', 'bw-live-id');
-  const hint = el('span', 'bw-live-hint', 'LUỒNG TRỰC TIẾP');
-  const closeBtn = el('button', 'bw-live-close', '✕ ĐÓNG');
-  closeBtn.title = 'Đóng luồng trực tiếp (Esc)';
+  const hint = el('span', 'bw-live-hint', 'LIVE FEED');
+  const closeBtn = el('button', 'bw-live-close', '✕ CLOSE');
+  closeBtn.title = 'Close live feed (Esc)';
   bar.append(brand, label, hint, closeBtn);
 
   const boot = el('div', 'bw-live-boot');
   boot.append(
     el('i', 'bw-live-spin'),
-    el('b', '', 'ĐANG KẾT NỐI LUỒNG TRỰC TIẾP'),
-    el('small', '', 'Nạp asset · vào thẳng BORDER WATCH'),
+    el('b', '', 'CONNECTING TO LIVE FEED'),
+    el('small', '', 'Loading assets · entering BORDER WATCH'),
   );
 
   const frame = el('iframe', 'bw-live-frame');
-  frame.title = 'BORDER WATCH — luồng trực tiếp';
+  frame.title = 'BORDER WATCH — live feed';
   frame.allow = 'autoplay; fullscreen';
   frame.hidden = true;
 
@@ -99,14 +99,14 @@ async function open(id: string) {
   o.frame.hidden = false;
   if (!o.frame.src || o.frame.src === 'about:blank') {
     o.frame.onload = () => { o.boot.hidden = true; };
-    o.frame.onerror = () => { o.boot.replaceChildren(el('b', '', 'KHÔNG TẢI ĐƯỢC BORDER WATCH')); };
+    o.frame.onerror = () => { o.boot.replaceChildren(el('b', '', 'FAILED TO LOAD BORDER WATCH')); };
     await warm();
     if (o.root.hidden) return; // đã đóng trong lúc chờ
     if (!shellOk) {
       warmed = null; // cho thử lại lần sau (thường là dist/ chưa được build)
       o.boot.replaceChildren(
-        el('b', '', 'CHƯA CÓ BẢN BORDER WATCH'),
-        el('small', '', 'Chạy npm run bw:build trong command-ui, rồi thử lại.'),
+        el('b', '', 'BORDER WATCH BUILD NOT FOUND'),
+        el('small', '', 'Run npm run bw:build in command-ui, then try again.'),
       );
       return;
     }

@@ -35,7 +35,7 @@ export function mountTopBar(root: HTMLElement, store: DroneStore, nav: { home: (
   cell('Status', statusV);
   cell('Phase', phaseV);
   cell('Link', linkV);
-  cell('UAV đang bay', bayV);
+  cell('UAVs airborne', bayV);
   cell('Mission time', timeV);
 
   root.append(el('div', 'tspace'));
@@ -43,7 +43,7 @@ export function mountTopBar(root: HTMLElement, store: DroneStore, nav: { home: (
   const al = el('button', 'tile alerts');
   const alN = el('b', '', '0');
   const alTxt = el('small', '', '');
-  al.append(el('label', '', 'CẢNH BÁO'), alN, alTxt);
+  al.append(el('label', '', 'ALERTS'), alN, alTxt);
   root.append(al);
 
   const clock = el('div', 'clock');
@@ -51,13 +51,13 @@ export function mountTopBar(root: HTMLElement, store: DroneStore, nav: { home: (
 
   const views = el('div', 'views');
   const ua = el('button', 'icon-btn wide', 'UA');
-  ua.title = 'Toàn cảnh Ukraine';
+  ua.title = 'Ukraine overview';
   ua.onclick = () => { ui.zone(null); ui.follow(null); nav.theater(); };
   const home = el('button', 'icon-btn', '◍');
-  home.title = 'Toàn cảnh địa cầu';
+  home.title = 'Globe overview';
   home.onclick = () => { ui.zone(null); ui.follow(null); nav.home(); };
-  const layersBtn = el('button', 'icon-btn wide', 'LỚP');
-  layersBtn.title = 'Lớp bản đồ, nền, địa hình';
+  const layersBtn = el('button', 'icon-btn wide', 'LAYERS');
+  layersBtn.title = 'Map layers, basemap, terrain';
   views.append(ua, home, layersBtn);
   /** thêm nút công cụ (mở bảng trái) vào cụm nút bên phải top bar */
   const addTool = (label: string, title: string) => {
@@ -75,28 +75,28 @@ export function mountTopBar(root: HTMLElement, store: DroneStore, nav: { home: (
     const c = store.counts();
     const d = state.selected ? store.get(state.selected) : undefined;
     const z = d ? zoneById(d.zoneId) : state.zoneFilter ? zoneById(state.zoneFilter) : undefined;
-    missionV.textContent = z ? z.name.toUpperCase() : 'TOÀN CẢNH';
+    missionV.textContent = z ? z.name.toUpperCase() : 'OVERVIEW';
     aircraftV.textContent = d ? d.callsign : '—';
     if (d) {
       statusV.textContent = STATUS_LABEL[d.status];
       statusV.style.setProperty('--c', STATUS_HEX[d.status]);
       statusV.className = 'pill';
       phaseV.textContent = MODE_LABEL[d.mode];
-      linkV.textContent = d.link === 'good' ? 'TỐT' : d.link === 'degraded' ? 'YẾU' : 'MẤT';
+      linkV.textContent = d.link === 'good' ? 'GOOD' : d.link === 'degraded' ? 'WEAK' : 'LOST';
     } else {
-      statusV.textContent = c.lost ? 'CÓ UAV MẤT TIN' : 'SẴN SÀNG';
+      statusV.textContent = c.lost ? 'UAV LINK LOST' : 'READY';
       statusV.style.setProperty('--c', c.lost ? '#ff4b4b' : '#8bd450');
       phaseV.textContent = '—';
       linkV.textContent = '—';
     }
     bayV.textContent = `${c.airborne} / ${c.total}`;
     const active = new Set(store.list().filter((x) => x.status === 'airborne').map((x) => x.zoneId));
-    bayV.title = `${active.size}/${ZONES.length} khu vực có UAV đang bay`;
+    bayV.title = `${active.size}/${ZONES.length} zones with UAVs airborne`;
     const alerts = alertCenter.list().filter((a) => !a.acked);
     alN.textContent = String(alerts.length);
     al.classList.toggle('crit', alertCenter.unackedCrit().length > 0);
     firstAlert = alerts.find((a) => a.droneId)?.droneId ?? null;
-    alTxt.textContent = alerts[0] ? `${alerts[0].droneId ? `${store.get(alerts[0].droneId)?.callsign} · ` : ''}${alerts[0].text}` : 'không có';
+    alTxt.textContent = alerts[0] ? `${alerts[0].droneId ? `${store.get(alerts[0].droneId)?.callsign} · ` : ''}${alerts[0].text}` : 'none';
     clockTick();
   };
   const clockTick = () => {

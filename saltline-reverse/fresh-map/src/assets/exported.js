@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /** Đọc asset đã export từ Saltline (assets/*.json) và dựng lại bằng three npm. */
 export async function loadExportedAsset(url, label) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Không đọc được asset ${url}: ${res.status}`);
+  if (!res.ok) throw new Error(`Could not read asset ${url}: ${res.status}`);
   const payload = await res.json();
   if (payload.format !== 'saltline-asset-v1') throw new Error(`Sai format asset: ${url}`);
   const root = new THREE.Group();

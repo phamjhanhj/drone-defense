@@ -22,12 +22,12 @@ export const loader = {
         done = true;
         off();
         clearTimeout(timer);
-        loader.set('SẴN SÀNG', 1);
+        loader.set('READY', 1);
         resolve();
       };
       const off = globe.tileLoadProgressEvent.addEventListener((q: number) => {
         maxQ = Math.max(maxQ, q);
-        loader.set(`TẢI BẢN ĐỒ NỀN · ${q} TILE`, from + (1 - from) * (1 - q / maxQ));
+        loader.set(`LOADING BASEMAP · ${q} TILES`, from + (1 - from) * (1 - q / maxQ));
       });
       // cần vài frame liên tiếp đã tải xong (lúc khởi động hàng đợi có thể rỗng trước khi camera yêu cầu tile)
       const check = viewer.scene.postRender.addEventListener(() => {

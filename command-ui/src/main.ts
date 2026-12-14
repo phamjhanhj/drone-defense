@@ -13,5 +13,5 @@ import { loader } from './ui/loader';
 
 boot().catch((e) => {
   console.error(e);
-  loader.fail(`KHỞI TẠO LỖI · ${String(e?.message || e)}`);
+  loader.fail(`INITIALIZATION FAILED · ${String(e?.message || e)}`);
 });

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>BORDER WATCH — HUD mockups (Gate 2)</title>
@@ -124,12 +124,12 @@
 </svg>
 
 <div class="page">
-  <h1>BORDER WATCH — HUD MOCKUPS (GATE 2 · BẢN NHÁP)</h1>
-  <p class="intro">5 khung tĩnh 1280×720 mô phỏng feed gimbal của KESTREL-3. Chữ trên màn hình là tiếng Anh, khớp GDD §6–§12. Xe tăng là hình bóng chung chung, không phù hiệu/không cờ/không mẫu thật. Đây là ảnh minh hoạ bố cục, không phải code game.</p>
+  <h1>BORDER WATCH — HUD MOCKUPS (GATE 2 · DRAFT)</h1>
+  <p class="intro">5 static 1280×720 frames simulating the KESTREL-3 gimbal feed. On-screen text is in English, matching GDD §6–§12. The tank is a generic silhouette: no insignia, no flag, no real-world model. These are layout illustrations, not game code.</p>
   <nav><a href="#f0">B0</a><a href="#f2">B2</a><a href="#f3">B3</a><a href="#f6">B6</a><a href="#f7">B7</a></nav>
 
 <!-- ================= B0 ================= -->
-<h2 class="cap" id="f0">B0 — Tuần tra: EO hoàng hôn 1.0×, telemetry đầy đủ, ATR log (không radio/phụ đề)</h2>
+<h2 class="cap" id="f0">B0 — Patrol: dusk EO 1.0×, full telemetry, ATR log (no radio/subtitles)</h2>
 <div class="frame">
   <svg class="bg" id="svg0" width="1280" height="720" viewBox="0 0 1280 720">
     <defs>
@@ -169,7 +169,7 @@
 </div>
 
 <!-- ================= B2 LIDAR ================= -->
-<h2 class="cap" id="f2">B2 — Quét LIDAR từ ~600 m (B2_LIDAR vừa xong, chờ bấm [ THERMAL ]): point cloud thưa, phần lớn rơi vào tán cây</h2>
+<h2 class="cap" id="f2">B2 — LIDAR sweep from ~600 m (B2_LIDAR just finished, waiting for [ THERMAL ]): sparse point cloud, mostly landing in the canopy</h2>
 <div class="frame">
   <svg class="bg" width="1280" height="720" viewBox="0 0 1280 720">
     <defs>
@@ -209,7 +209,7 @@
 </div>
 
 <!-- ================= B3 ================= -->
-<h2 class="cap" id="f3">B3 — Prompt tiếp cận (QTE có giờ): modal [ APPROACH ] / [ HOLD ] + thanh đếm ngược AUTO-APPROACH IN 10s + panel CLASS: INCONCLUSIVE (nền mờ 30%)</h2>
+<h2 class="cap" id="f3">B3 — Approach prompt (timed QTE): modal [ APPROACH ] / [ HOLD ] + AUTO-APPROACH IN 10s countdown bar + CLASS: INCONCLUSIVE panel (background dimmed 30%)</h2>
 <div class="frame">
   <svg class="bg" id="svg3" width="1280" height="720" viewBox="0 0 1280 720">
     <defs>
@@ -250,7 +250,7 @@
 </div>
 
 <!-- ================= B6 ================= -->
-<h2 class="cap" id="f6">B6 — Hot spot nhiệt (B6_HOTSPOT): IR white-hot 6.0×, khoang động cơ + ống xả sáng nhất khung, kết luận LIKELY CREWED</h2>
+<h2 class="cap" id="f6">B6 — Thermal hot spot (B6_HOTSPOT): IR white-hot 6.0×, engine bay + exhaust brightest in frame, conclusion LIKELY CREWED</h2>
 <div class="frame">
   <svg class="bg" width="1280" height="720" viewBox="0 0 1280 720"><use href="#thermal"/></svg>
   <div class="fx"></div>
@@ -277,7 +277,7 @@
 </div>
 
 <!-- ================= B7 ================= -->
-<h2 class="cap" id="f7">B7 — Cảnh báo: [ RAISE ALERT ] đỏ nhấp nháy + [ CONTINUE MONITORING ] (B7) và trạng thái B7_ALERT (viền đỏ, banner ALERT RAISED, SPOT REPORT) gộp một khung để duyệt</h2>
+<h2 class="cap" id="f7">B7 — Alert: blinking red [ RAISE ALERT ] + [ CONTINUE MONITORING ] (B7) and the B7_ALERT state (red border, ALERT RAISED banner, SPOT REPORT) combined in one frame for review</h2>
 <div class="frame">
   <svg class="bg" width="1280" height="720" viewBox="0 0 1280 720"><use href="#thermal"/></svg>
   <div class="fx"></div>

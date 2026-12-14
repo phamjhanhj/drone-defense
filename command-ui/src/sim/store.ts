@@ -1,12 +1,12 @@
 /**
  * Store telemetry.
- *  - LIVE: bản mới nhất + bản trước của mỗi drone (bản đồ nội suy mượt giữa 2 tick) + vệt bay ngắn.
- *  - Lịch sử: mỗi tick lưu một khung (toàn đội) tối đa `HISTORY_MS` → thanh thời gian tua lại (REPLAY).
- *  - REPLAY: `list()` / `get()` / `interp()` / `trail()` / `now()` trả dữ liệu tại thời điểm đang xem (`replayT`);
- *    giả lập vẫn chạy và vẫn ghi lịch sử ở nền.
- *  - Lệnh điều khiển: `send(ids, cmd)` gửi qua `DroneSource.send`, ghi `cmdLog` (10 mục / drone); chặn khi REPLAY.
- * Sự kiện bus: `update` (mỗi tick live), `time` (đổi thời điểm xem / vào–ra replay),
- * `cmd` (CmdEntry — khi gửi và khi có kết quả).
+ *  - LIVE: latest + previous sample of each drone (the map interpolates smoothly between 2 ticks) + short trail.
+ *  - History: each tick stores a frame (whole fleet), up to `HISTORY_MS` → timeline scrubber (REPLAY).
+ *  - REPLAY: `list()` / `get()` / `interp()` / `trail()` / `now()` return data at the viewed time (`replayT`);
+ *    the simulation keeps running and recording history in the background.
+ *  - Commands: `send(ids, cmd)` goes through `DroneSource.send`, logged in `cmdLog` (10 entries / drone); blocked during REPLAY.
+ * Bus events: `update` (every live tick), `time` (viewed time changed / enter–exit replay),
+ * `cmd` (CmdEntry — when sent and when the result arrives).
  */
 import { bus } from '../core';
 import { cmdText, type Command } from '../data/commands';
@@ -14,15 +14,15 @@ import { destination } from './geo';
 import { onGround, type Drone, type DroneSource, type DroneStatus } from '../data/types';
 import { isScanning, sensorRadiusM } from './sensor';
 
-/** cửa sổ vệt bay (ms) */
+/** trail window (ms) */
 export const TRAIL_MS = 180_000;
-/** độ dài lịch sử giữ lại (ms) */
+/** history length retained (ms) */
 export const HISTORY_MS = 60 * 60_000;
 
 export interface Track {
   prev: Drone;
   cur: Drone;
-  /** performance.now() lúc nhận `cur` */
+  /** performance.now() when `cur` was received */
   t: number;
   trail: { lat: number; lon: number; altM: number }[];
 }
@@ -34,7 +34,7 @@ type Pt = { lat: number; lon: number; altM: number };
 export type CmdState = 'pending' | 'ack' | 'rejected' | 'timeout';
 export interface CmdEntry {
   seq: number;
-  /** thời điểm gửi (epoch ms) */
+  /** time sent (epoch ms) */
   t: number;
   id: string;
   cmd: Command;
@@ -44,9 +44,9 @@ export interface CmdEntry {
 }
 
 export const CMD_LOG_MAX = 10;
-export const REPLAY_BLOCK = 'Đang xem lại — không gửi lệnh';
+export const REPLAY_BLOCK = 'Replay mode — commands disabled';
 
-/** Điểm xếp vòng quanh `c` (bán kính `r` m) cho lệnh bay tới điểm theo nhóm — 1 drone thì đúng tâm. */
+/** Points arranged in a ring around `c` (radius `r` m) for group fly-to commands — a single drone gets the exact centre. */
 export function spreadTargets(c: { lat: number; lon: number }, n: number, r = 400): { lat: number; lon: number }[] {
   if (n <= 1) return [{ lat: c.lat, lon: c.lon }];
   return Array.from({ length: n }, (_, i) => destination(c, (i * 360) / n, r));
@@ -55,24 +55,24 @@ export function spreadTargets(c: { lat: number; lon: number }, n: number, r = 40
 export class DroneStore {
   readonly tracks = new Map<string, Track>();
   readonly history: Frame[] = [];
-  /** chu kỳ cập nhật dự kiến (ms) — dùng cho nội suy LIVE */
+  /** expected update period (ms) — used for LIVE interpolation */
   period = 1000;
-  /** thời điểm đang xem (epoch ms) khi REPLAY; null = LIVE */
+  /** viewed time (epoch ms) during REPLAY; null = LIVE */
   replayT: number | null = null;
-  /** tăng mỗi lần dữ liệu đang hiển thị đổi (tick live hoặc đổi khung replay) — khoá cache cho layer */
+  /** increments whenever the displayed data changes (live tick or replay frame change) — cache key for layers */
   version = 0;
   private lastFrameIdx = -1;
-  /** lệnh gần nhất của mỗi drone (mới → cũ) */
+  /** latest commands of each drone (newest → oldest) */
   readonly cmdLog = new Map<string, CmdEntry[]>();
   private seq = 0;
 
   constructor(private source: DroneSource) {}
 
-  // ---------- lệnh điều khiển ----------
+  // ---------- commands ----------
 
   /**
-   * Gửi lệnh tới một hoặc nhiều drone (song song). `goto` cho nhóm: mỗi drone một điểm trên vòng quanh đích.
-   * Đang REPLAY → từ chối ngay, không gửi. Resolve khi mọi drone đã có kết quả.
+   * Send a command to one or more drones (in parallel). Group `goto`: each drone gets a point on a ring around the target.
+   * During REPLAY → rejected immediately, nothing sent. Resolves when every drone has a result.
    */
   send(ids: string[], cmd: Command): Promise<CmdEntry[]> {
     if (!this.live) {
@@ -103,7 +103,7 @@ export class DroneStore {
     }));
   }
 
-  /** drone có lệnh đang chờ kết quả */
+  /** drone has a command awaiting a result */
   pending(id: string): boolean {
     return (this.cmdLog.get(id) ?? []).some((e) => e.state === 'pending');
   }
@@ -132,20 +132,20 @@ export class DroneStore {
     this.history.push({ t: epoch, drones, byId: new Map(drones.map((d) => [d.id, d])) });
     while (this.history.length && this.history[0].t < epoch - HISTORY_MS) this.history.shift();
     if (this.replayT === null) this.version++;
-    else this.lastFrameIdx = -1; // chỉ số khung dịch do shift
+    else this.lastFrameIdx = -1; // frame index shifted by shift
     bus.emit('update', this.list());
   }
 
-  // ---------- thời gian ----------
+  // ---------- time ----------
 
   get live() { return this.replayT === null; }
-  /** thời điểm đang xem (epoch ms) */
+  /** viewed time (epoch ms) */
   now() { return this.replayT ?? Date.now(); }
   range(): { start: number; end: number } {
     const end = this.history.length ? this.history[this.history.length - 1].t : Date.now();
     return { start: this.history.length ? this.history[0].t : end, end };
   }
-  /** vào REPLAY tại `t` (kẹp trong lịch sử); `t` ≥ khung cuối → về LIVE */
+  /** enter REPLAY at `t` (clamped to history); `t` ≥ last frame → back to LIVE */
   setTime(t: number | null) {
     const { start, end } = this.range();
     const next = t === null || t >= end ? null : Math.max(start, t);
@@ -156,7 +156,7 @@ export class DroneStore {
     bus.emit('time', next);
   }
 
-  /** chỉ số khung cuối có t ≤ `t` (−1 nếu trước khung đầu) — tìm nhị phân */
+  /** index of the last frame with t ≤ `t` (−1 if before the first frame) — binary search */
   frameIdx(t: number): number {
     const h = this.history;
     let lo = 0, hi = h.length - 1, ans = -1;
@@ -172,7 +172,7 @@ export class DroneStore {
     return this.history[Math.max(0, this.frameIdx(this.replayT))];
   }
 
-  // ---------- truy vấn (theo thời điểm đang xem) ----------
+  // ---------- queries (at the viewed time) ----------
 
   list(): Drone[] {
     const f = this.frame();
@@ -190,7 +190,7 @@ export class DroneStore {
     return c;
   }
 
-  /** Vị trí nội suy: LIVE theo thời gian kể từ tick; REPLAY giữa 2 khung lịch sử bao quanh `replayT`. */
+  /** Interpolated position: LIVE by time since the tick; REPLAY between the 2 history frames surrounding `replayT`. */
   interp(id: string, now = performance.now()): Pt | null {
     let a: Drone | undefined, b: Drone | undefined, k: number;
     if (this.replayT === null) {
@@ -211,7 +211,7 @@ export class DroneStore {
     return { lat: a.lat + (b.lat - a.lat) * k, lon: a.lon + dLon * k, altM: a.altM + (b.altM - a.altM) * k };
   }
 
-  /** Vệt bay (cũ → mới) tới thời điểm đang xem. */
+  /** Trail (old → new) up to the viewed time. */
   trail(id: string): Pt[] {
     if (this.replayT === null) return this.tracks.get(id)?.trail ?? [];
     const out: Pt[] = [];
@@ -225,8 +225,8 @@ export class DroneStore {
   }
 
   /**
-   * Mẫu quét cho tính độ phủ: mọi vị trí drone đang quét trong cửa sổ [now − windowMs, now], dạng phẳng
-   * [lat, lon, bánKínhQuét, …] (gửi sang worker không cần copy cấu trúc).
+   * Scan samples for coverage computation: every drone position scanning within [now − windowMs, now], as a flat array
+   * [lat, lon, scanRadius, …] (can be sent to a worker without structured copying).
    */
   scanSamples(windowMs: number): Float64Array {
     const t1 = this.now();
@@ -256,16 +256,16 @@ export class DroneStore {
   }
 }
 
-/** Cảnh báo theo telemetry (dùng cho top bar và thẻ drone). */
+/** Telemetry-based alerts (used by the top bar and drone card). */
 export interface Alert { id: string; level: 'warn' | 'crit'; text: string }
 
 export function alertsOf(d: Drone): Alert[] {
   const out: Alert[] = [];
-  if (d.status === 'lost') out.push({ id: d.id, level: 'crit', text: 'Mất liên kết' });
-  else if (!onGround(d) && d.link === 'lost') out.push({ id: d.id, level: 'crit', text: 'Ngoài vùng phủ sóng' });
-  else if (!onGround(d) && d.link === 'degraded') out.push({ id: d.id, level: 'warn', text: 'Gần rìa vùng phủ sóng' });
-  if (d.batteryPct < 15) out.push({ id: d.id, level: 'crit', text: `Pin ${d.batteryPct.toFixed(0)}%` });
-  else if (d.batteryPct < 25 && !onGround(d)) out.push({ id: d.id, level: 'warn', text: `Pin thấp ${d.batteryPct.toFixed(0)}%` });
-  if (d.gpsSats < 7) out.push({ id: d.id, level: 'warn', text: `GPS ${d.gpsSats} vệ tinh` });
+  if (d.status === 'lost') out.push({ id: d.id, level: 'crit', text: 'Link lost' });
+  else if (!onGround(d) && d.link === 'lost') out.push({ id: d.id, level: 'crit', text: 'Out of coverage' });
+  else if (!onGround(d) && d.link === 'degraded') out.push({ id: d.id, level: 'warn', text: 'Near coverage edge' });
+  if (d.batteryPct < 15) out.push({ id: d.id, level: 'crit', text: `Battery ${d.batteryPct.toFixed(0)}%` });
+  else if (d.batteryPct < 25 && !onGround(d)) out.push({ id: d.id, level: 'warn', text: `Battery low ${d.batteryPct.toFixed(0)}%` });
+  if (d.gpsSats < 7) out.push({ id: d.id, level: 'warn', text: `GPS ${d.gpsSats} satellites` });
   return out;
 }

@@ -23,7 +23,7 @@ export function mountPanel(root: HTMLElement, store: DroneStore, deps: { coverPc
 
   const zs = el('section', 'box');
   const zl = el('div');
-  zs.append(el('h3', '', 'KHU VỰC GIÁM SÁT'), zl);
+  zs.append(el('h3', '', 'SURVEILLANCE ZONES'), zl);
   mountZoneList(zl, store, deps.coverPct);
   // chưa chọn drone → hiện khu vực; đã chọn → widget nhiệm vụ + thẻ drone
   const swap = () => { zs.hidden = !!state.selected; widgets.hidden = !state.selected; };
@@ -37,7 +37,7 @@ export function mountPanel(root: HTMLElement, store: DroneStore, deps: { coverPc
   lh.append(el('span', '', '✈ FLEET LIST'), cnt);
 
   const zsel = el('select');
-  zsel.append(new Option('Mọi khu vực', ''), ...ZONES.map((z) => new Option(`${z.id} · ${z.name}`, z.id)));
+  zsel.append(new Option('All zones', ''), ...ZONES.map((z) => new Option(`${z.id} · ${z.name}`, z.id)));
   zsel.onchange = () => ui.zone(zsel.value || null);
   const filters = el('div', 'filters');
   filters.append(zsel);

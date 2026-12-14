@@ -1,8 +1,8 @@
 /**
- * Độ phủ cảm biến 15 phút gần nhất (tính tại thời điểm đang xem — LIVE hoặc REPLAY):
- *  - Web Worker (`coverage/worker.ts`, mẫu `eovi-demo/src/coverage/pool.ts`) tính lưới ô mỗi `INTERVAL_MS`;
- *  - mỗi khu vực một hình chữ nhật phủ đất với ảnh canvas (1 px = 1 ô): xanh = đã quét, đỏ = chỗ trống;
- *  - % độ phủ dùng cho nhãn khu vực và danh sách khu vực (kể cả khi lớp đang tắt).
+ * Sensor coverage over the last 15 minutes (computed at the viewed time — LIVE or REPLAY):
+ *  - Web Worker (`coverage/worker.ts`, after `eovi-demo/src/coverage/pool.ts`) computes the cell grid every `INTERVAL_MS`;
+ *  - one ground-draped rectangle per zone with a canvas image (1 px = 1 cell): green = scanned, red = gaps;
+ *  - coverage % is used for zone labels and the zone list (even when the layer is off).
  */
 import {
   CallbackProperty,
@@ -50,7 +50,7 @@ export class CoverageLayer {
       console.warn('[coverage] worker unavailable:', e);
     }
     setInterval(() => this.run(), INTERVAL_MS);
-    // tua thời gian: tính lại ngay (gộp các lần kéo liên tiếp)
+    // scrubbing time: recompute right away (debounce consecutive drags)
     let t: ReturnType<typeof setTimeout> | null = null;
     bus.on('time', () => { if (t) clearTimeout(t); t = setTimeout(() => this.run(), 250); });
     setTimeout(() => this.run(), 1500);

@@ -35,7 +35,11 @@ const args = [
   `--alias:three/addons=${join(NODE_MODULES, 'three/examples/jsm')}`,
   ...(dev ? ['--sourcemap=inline'] : ['--minify']),
 ];
-return execFileSync('npx', args, {
+const command = process.platform === 'win32' ? process.execPath : 'npx';
+const commandArgs = process.platform === 'win32'
+  ? [resolve(dirname(process.execPath), 'node_modules/npm/bin/npx-cli.js'), ...args]
+  : args;
+return execFileSync(command, commandArgs, {
   cwd: HERE,
   env: { ...process.env, NODE_PATH: NODE_MODULES }, // để esbuild resolve "three" ở fresh-map/node_modules
   maxBuffer: 64 * 1024 * 1024,
@@ -51,7 +55,7 @@ const css = readFileSync(join(HERE, 'src/ui/hud.css'), 'utf8');
 let html = readFileSync(join(HERE, 'index.html'), 'utf8');
 
 const replaceOnce = (re, to, what) => {
-  if (!re.test(html)) throw new Error(`build: không tìm thấy ${what} trong index.html`);
+  if (!re.test(html)) throw new Error(`build: could not find ${what} in index.html`);
   html = html.replace(re, () => to); // hàm thay thế để `$` trong JS/CSS không bị hiểu là pattern
 };
 const safe = (s, tag) => s.replace(new RegExp(`</${tag}`, 'gi'), `<\\/${tag}`);

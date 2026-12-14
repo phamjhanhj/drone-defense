@@ -19,9 +19,9 @@ export function mountZoneList(root: HTMLElement, store: DroneStore, coverPct: (i
     r.tabIndex = 0;
     r.style.setProperty('--c', z.color);
     const n = el('b');
-    n.title = 'Đang bay / tổng';
+    n.title = 'Airborne / total';
     const cov = el('span', 'cov');
-    cov.title = 'Độ phủ cảm biến 15 phút gần nhất';
+    cov.title = 'Sensor coverage over the last 15 minutes';
     const covBar = el('i');
     cov.append(covBar, el('small'));
     const name = el('div', 'zname');
@@ -38,8 +38,8 @@ export function mountZoneList(root: HTMLElement, store: DroneStore, coverPct: (i
       n.textContent = `${ds.filter((d) => d.status === 'airborne').length}/${ds.length}`;
       const p = coverPct(z.id);
       covBar.style.width = `${p ?? 0}%`;
-      covTxt.textContent = p === null ? 'PHỦ …' : `PHỦ ${Math.round(p)}%`;
-      const wx = windAt(z.id); wind.textContent = `GIÓ ${Math.round(wx.speedMs)} m/s · ${Math.round(wx.dirDeg)}°`;
+      covTxt.textContent = p === null ? 'COV …' : `COV ${Math.round(p)}%`;
+      const wx = windAt(z.id); wind.textContent = `WIND ${Math.round(wx.speedMs)} m/s · ${Math.round(wx.dirDeg)}°`;
       r.classList.toggle('on', state.zoneFilter === z.id);
       r.classList.toggle('off', !!state.zoneFilter && state.zoneFilter !== z.id);
     }

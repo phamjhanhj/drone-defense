@@ -90,6 +90,10 @@ export function mountMissionWidgets(root: HTMLElement, store: DroneStore) {
     const n = d.missionWps?.length ?? 0;
     const pct = n ? Math.min(100, ((d.missionWP ?? 0) / n) * 100) : null;
 
+    // ẩn widget không có dữ liệu: không có nhiệm vụ → bỏ MISSION STATUS; không có điểm đến → bỏ NAVIGATION
+    ms.hidden = pct === null;
+    nv.hidden = tgt === null;
+
     // mission status
     ringPct.innerHTML = pct === null ? '—' : `${Math.round(pct)}<small style="font-size:11px">%</small>`;
     fg.setAttribute('stroke-dashoffset', String(C * (1 - (pct ?? 0) / 100)));

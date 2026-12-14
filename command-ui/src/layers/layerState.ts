@@ -1,8 +1,8 @@
 /**
- * Trạng thái lớp bản đồ (bật/tắt + độ mờ) và nền bản đồ / địa hình — nguồn duy nhất cho bảng LỚP và các layer.
- * Ý tưởng theo rassvet-tracker `eovi-demo/src/layers/manager.ts` (nhóm lớp, nhóm exclusive cho nền, opacity) nhưng rút gọn:
- * layer tự đọc `layers.on(id)` / `layers.alpha(id)` (CallbackProperty) hoặc nghe sự kiện `layers` trên bus.
- * Lưu vào localStorage để giữ lựa chọn giữa các lần mở.
+ * Map layer state (on/off + opacity) and basemap / terrain — the single source for the LAYERS panel and the layers.
+ * Modelled on rassvet-tracker `eovi-demo/src/layers/manager.ts` (layer groups, exclusive group for the basemap, opacity) but simplified:
+ * layers read `layers.on(id)` / `layers.alpha(id)` themselves (CallbackProperty) or listen to the `layers` event on the bus.
+ * Persisted to localStorage to keep the selection between sessions.
  */
 import { bus } from '../core';
 
@@ -12,24 +12,24 @@ export type BaseMode = 'auto' | 'dark' | 'imagery' | 'night';
 export interface LayerDef { id: LayerId; name: string; group: string; color: string; on: boolean; opacity: number; hint?: string }
 
 export const LAYER_DEFS: LayerDef[] = [
-  { id: 'ua', name: 'Ranh giới Ukraine', group: 'ĐỊA LÝ', color: '#8fb2c8', on: true, opacity: 1 },
-  { id: 'oblasts', name: 'Ranh giới tỉnh (oblast)', group: 'ĐỊA LÝ', color: '#7f97a8', on: true, opacity: 0.8 },
-  { id: 'cities', name: 'Thành phố', group: 'ĐỊA LÝ', color: '#e8f6ff', on: true, opacity: 1 },
-  { id: 'zones', name: 'Khu vực giám sát', group: 'GIÁM SÁT', color: '#ff6a1f', on: true, opacity: 1 },
-  { id: 'domes', name: 'Vòm phạm vi sóng', group: 'GIÁM SÁT', color: '#5fe0c0', on: true, opacity: 0.8, hint: 'Bán kính liên lạc của từng căn cứ' },
-  { id: 'coverage', name: 'Độ phủ cảm biến (15 phút)', group: 'GIÁM SÁT', color: '#8bd450', on: false, opacity: 0.8, hint: 'Xanh = đã quét, đỏ = chỗ trống' },
-  { id: 'weather', name: 'Thời tiết / gió', group: 'GIÁM SÁT', color: '#ff6a1f', on: true, opacity: 1 },
-  { id: 'trails', name: 'Vệt bay', group: 'DRONE', color: '#3ee58f', on: true, opacity: 1 },
-  { id: 'links', name: 'Đường truyền', group: 'DRONE', color: '#ffffff', on: true, opacity: 1, hint: 'Drone đang chọn / khu vực đang lọc' },
-  { id: 'footprints', name: 'Vùng quét', group: 'DRONE', color: '#3ee58f', on: true, opacity: 1 },
-  { id: 'conflicts', name: 'Xung đột bay', group: 'DRONE', color: '#ff4b4b', on: true, opacity: 1, hint: 'Nối hai drone quá gần nhau' },
+  { id: 'ua', name: 'Ukraine border', group: 'GEOGRAPHY', color: '#8fb2c8', on: true, opacity: 1 },
+  { id: 'oblasts', name: 'Oblast borders', group: 'GEOGRAPHY', color: '#7f97a8', on: true, opacity: 0.8 },
+  { id: 'cities', name: 'Cities', group: 'GEOGRAPHY', color: '#e8f6ff', on: true, opacity: 1 },
+  { id: 'zones', name: 'Surveillance zones', group: 'SURVEILLANCE', color: '#ff6a1f', on: true, opacity: 1 },
+  { id: 'domes', name: 'Radio range domes', group: 'SURVEILLANCE', color: '#5fe0c0', on: true, opacity: 0.8, hint: 'Radio range of each base' },
+  { id: 'coverage', name: 'Sensor coverage (15 min)', group: 'SURVEILLANCE', color: '#8bd450', on: false, opacity: 0.8, hint: 'Green = scanned, red = gaps' },
+  { id: 'weather', name: 'Weather / wind', group: 'SURVEILLANCE', color: '#ff6a1f', on: true, opacity: 1 },
+  { id: 'trails', name: 'Flight trails', group: 'DRONE', color: '#3ee58f', on: true, opacity: 1 },
+  { id: 'links', name: 'Data links', group: 'DRONE', color: '#ffffff', on: true, opacity: 1, hint: 'Selected drone / zone being filtered' },
+  { id: 'footprints', name: 'Scan footprints', group: 'DRONE', color: '#3ee58f', on: true, opacity: 1 },
+  { id: 'conflicts', name: 'Flight conflicts', group: 'DRONE', color: '#ff4b4b', on: true, opacity: 1, hint: 'Links two drones that are too close' },
 ];
 
 export const BASE_LABEL: Record<BaseMode, string> = {
-  auto: 'Tự động (tối → ảnh vệ tinh khi zoom gần)',
-  dark: 'Bản đồ tối · Esri Dark Gray',
-  imagery: 'Ảnh vệ tinh · Esri World Imagery',
-  night: 'Ban đêm · NASA Black Marble',
+  auto: 'Auto (dark → satellite imagery when zoomed in)',
+  dark: 'Dark map · Esri Dark Gray',
+  imagery: 'Satellite imagery · Esri World Imagery',
+  night: 'Night · NASA Black Marble',
 };
 
 const KEY = 'swarm.layers.v1';
@@ -54,12 +54,12 @@ function save() {
   try {
     const out: Saved = { layers: Object.fromEntries(st), base: view.base, baseAlpha: view.baseAlpha, terrain: view.terrain };
     localStorage.setItem(KEY, JSON.stringify(out));
-  } catch { /* chế độ riêng tư / hết quota: bỏ qua */ }
+  } catch { /* private mode / quota exceeded: ignore */ }
 }
 
 export const layers = {
   on: (id: LayerId) => st.get(id)!.on,
-  /** độ mờ hiệu dụng (0 khi tắt) */
+  /** effective opacity (0 when off) */
   alpha: (id: LayerId) => { const s = st.get(id)!; return s.on ? s.opacity : 0; },
   opacity: (id: LayerId) => st.get(id)!.opacity,
   set(id: LayerId, patch: Partial<{ on: boolean; opacity: number }>) {

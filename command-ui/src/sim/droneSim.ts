@@ -1,12 +1,12 @@
 /**
- * Giả lập telemetry drone trong trình duyệt (không backend).
- * Mỗi drone tuần tra theo vòng waypoint trong khu vực của nó:
- *  airborne → (pin < RTB_PCT) → rtb: bay về căn cứ → standby: sạc → (pin ≥ 95 %) → airborne.
- *  Ngẫu nhiên mất liên lạc (lost) một lúc: vị trí đứng yên, lastSeen không đổi, rồi tự hồi phục;
- *  mất quá `failsafeSec` thì khi kết nối lại drone tự RTB (failsafe).
- * Lệnh điều khiển (`data/commands.ts`): `DroneSim.send` giả độ trễ đường truyền, hết thời gian khi mất liên lạc,
- * từ chối theo `validate`, còn lại áp lệnh bằng `applyCommand` (chế độ bay `mode`: patrol / hold / goto / rtb / land / idle).
- * `stepDrone`, `applyCommand` là hàm thuần (nhận rng) để test được.
+ * In-browser drone telemetry simulation (no backend).
+ * Each drone patrols a waypoint loop in its zone:
+ *  airborne → (battery < RTB_PCT) → rtb: fly to base → standby: charge → (battery ≥ 95 %) → airborne.
+ *  Randomly loses its link (lost) for a while: position frozen, lastSeen unchanged, then recovers;
+ *  if lost longer than `failsafeSec`, the drone RTBs on reconnect (failsafe).
+ * Commands (`data/commands.ts`): `DroneSim.send` simulates link latency, times out when the link is lost,
+ * rejects per `validate`, otherwise applies the command via `applyCommand` (flight `mode`: patrol / hold / goto / rtb / land / idle).
+ * `stepDrone`, `applyCommand` are pure functions (take an rng) so they can be tested.
  */
 import { CMD_TIMEOUT_MS, RTB_PCT, validate, type CmdResult, type Command } from '../data/commands';
 import type { Drone, DroneSource, Zone } from '../data/types';
@@ -20,24 +20,24 @@ import { windAt, type Wind } from './weather';
 export { linkOf };
 
 export const SIM = {
-  /** pin tiêu hao khi bay (%/s) — nhanh hơn thực tế để demo thấy chu kỳ */
+  /** battery drain in flight (%/s) — faster than reality so the demo shows the cycle */
   drainPerSec: 0.05,
   chargePerSec: 0.6,
   rtbPct: RTB_PCT,
   resumePct: 95,
-  /** tốc độ quay tối đa (độ/s) */
+  /** max turn rate (deg/s) */
   turnRate: 12,
-  /** xác suất mất liên lạc mỗi giây khi đang bay */
+  /** probability of losing the link each second while flying */
   lostProb: 0.0015,
   lostSec: [20, 60] as [number, number],
   reachM: 400,
-  /** mất liên lạc lâu hơn (s) → kết nối lại thì tự RTB */
+  /** link lost longer than this (s) → RTB on reconnect */
   failsafeSec: 30,
-  /** tốc độ hạ cánh (m/s) */
+  /** landing rate (m/s) */
   landRate: 3,
-  /** bán kính bay vòng khi giữ vị trí (máy cánh bằng) */
+  /** orbit radius when holding position (fixed-wing) */
   orbitM: 600,
-  /** độ trễ ACK giả lập (ms) */
+  /** simulated ACK latency (ms) */
   latencyMs: [300, 1200] as [number, number],
 };
 
@@ -47,17 +47,17 @@ export const TYPES = [
   { type: 'Fixed-wing MALE', speed: 45, alt: 2200 },
 ];
 
-/** Trạng thái nội bộ (không lộ ra UI). */
+/** Internal state (not exposed to the UI). */
 export interface SimDrone {
   d: Drone;
   cruise: number;
   cruiseAlt: number;
-  /** waypoint tuần tra quanh tâm zone */
+  /** patrol waypoints around the zone centre */
   wps: LL[];
   wp: number;
-  /** giây còn lại của lần mất liên lạc */
+  /** seconds remaining in the current link loss */
   lostLeft: number;
-  /** đã mất liên lạc liên tục bao lâu (s) */
+  /** how long the link has been continuously lost (s) */
   lostFor: number;
   missionWps?: (LL & { altM: number })[];
   missionLoop?: boolean;
@@ -72,7 +72,7 @@ function patrol(z: Zone, r: () => number): LL[] {
   return Array.from({ length: n }, (_, i) => destination(z.center, rot + (i * 360) / n, z.radiusM * k * (0.8 + r() * 0.4)));
 }
 
-/** Tạo `n` drone chia đều cho các zone. */
+/** Create `n` drones spread evenly across the zones. */
 export function createFleet(n: number, seed = 7, zones: Zone[] = ZONES, now = Date.now()): SimDrone[] {
   const r = makeRng(seed);
   const out: SimDrone[] = [];
@@ -104,9 +104,9 @@ export function createFleet(n: number, seed = 7, zones: Zone[] = ZONES, now = Da
     d.cmdAltM = d.altM;
     out.push({ d, cruise: t.speed, cruiseAlt: d.altM, wps, wp: Math.floor(r() * wps.length), lostLeft: 0, lostFor: 0 });
   }
-  // Demo: có sẵn mỗi trạng thái ít nhất một drone.
+  // Demo: at least one drone in each state.
   if (out.length >= 4) {
-    out[1].d.batteryPct = SIM.rtbPct - 1; // sẽ RTB ngay tick đầu
+    out[1].d.batteryPct = SIM.rtbPct - 1; // will RTB on the first tick
     out[2].d.status = 'standby'; out[2].d.mode = 'idle'; out[2].d.batteryPct = 60;
     const zb = zoneById(out[2].d.zoneId)!.base; out[2].d.lat = zb.lat; out[2].d.lon = zb.lon;
     out[3].lostLeft = 45; out[3].d.status = 'lost';
@@ -114,7 +114,7 @@ export function createFleet(n: number, seed = 7, zones: Zone[] = ZONES, now = Da
   return out;
 }
 
-/** Bay một bước về phía `to`, quay tối đa `turnRate`·dt; trả khoảng cách còn lại tới đích. */
+/** Fly one step toward `to`, turning at most `turnRate`·dt; returns the remaining distance to the target. */
 function fly(s: SimDrone, to: LL, dt: number, env: import('../data/commands').CommandEnv & { wind?: Wind } = {}): number {
   const d = s.d;
   let want = bearingDeg(d, to);
@@ -127,7 +127,7 @@ function fly(s: SimDrone, to: LL, dt: number, env: import('../data/commands').Co
   return distanceM(d, to);
 }
 
-/** máy bay lơ lửnh được (quad) — giữ vị trí bằng cách đứng yên thay vì bay vòng */
+/** aircraft that can hover (quad) — holds position by staying still instead of orbiting */
 const canHover = (s: SimDrone) => s.d.type.startsWith('Quad');
 
 function startRtb(d: Drone) {
@@ -139,12 +139,12 @@ export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number,
   const z = zoneById(d.zoneId)!;
 
   if (d.status === 'lost') {
-    // không nhận telemetry: giữ nguyên vị trí cuối, lastSeen không đổi
+    // no telemetry: keep the last position, lastSeen unchanged
     s.lostLeft -= dt;
     s.lostFor += dt;
     if (s.lostLeft <= 0) {
       d.status = 'airborne'; d.lastSeen = now;
-      // failsafe: mất liên lạc quá lâu → tự quay về (trừ khi đang hạ cánh)
+      // failsafe: link lost too long → return automatically (unless landing)
       if (s.lostFor > SIM.failsafeSec && d.mode !== 'land') startRtb(d);
       s.lostFor = 0;
     }
@@ -152,7 +152,7 @@ export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number,
   }
 
   if (d.status === 'airborne' && d.mode === 'land') {
-    // hạ cánh tại chỗ
+    // land in place
     d.batteryPct = Math.max(0, d.batteryPct - SIM.drainPerSec * dt);
     d.speedMs = 0;
     d.altM = Math.max(0, d.altM - SIM.landRate * dt);
@@ -180,7 +180,7 @@ export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number,
       if (canHover(s) && distanceM(d, d.target) < SIM.reachM) d.speedMs = 0;
       else if (canHover(s)) fly(s, d.target, dt, env);
       else {
-        // bay vòng: nhắm điểm trên vòng tròn quanh tâm, lệch 40° theo chiều kim đồng hồ
+        // orbit: aim at a point on the circle around the centre, offset 40° clockwise
         const b = distanceM(d.target, d) < 1 ? d.headingDeg : bearingDeg(d.target, d);
         fly(s, destination(d.target, b + 40, SIM.orbitM), dt, env);
       }
@@ -210,11 +210,11 @@ export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number,
     d.batteryPct = Math.min(100, d.batteryPct + SIM.chargePerSec * dt);
     if (d.batteryPct >= SIM.resumePct) { d.status = 'airborne'; d.mode = 'patrol'; d.cmdAltM = s.cruiseAlt; }
   } else if (d.status === 'landed') {
-    // hạ cánh ngoài căn cứ: không sạc, không tự cất cánh — chờ lệnh CẤT CÁNH
+    // landed away from base: no charging, no auto launch — waits for a LAUNCH command
     d.speedMs = 0; d.altM = 0; d.mode = 'idle';
   }
 
-  // tín hiệu yếu dần theo khoảng cách tới căn cứ so với phạm vi sóng của căn cứ (vòm sóng trên bản đồ) + nhiễu
+  // signal weakens with distance to base relative to the base radio range (radio dome on the map) + noise
   d.rssiDbm = rssiAt(distanceM(d, z.base), z.radioRangeM, r());
   d.link = linkOf(d.rssiDbm);
   d.gpsSats = Math.max(6, Math.min(20, d.gpsSats + (r() < 0.1 ? (r() < 0.5 ? -1 : 1) : 0)));
@@ -222,7 +222,7 @@ export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number,
   d.lastSeen = now;
 }
 
-/** Áp một lệnh đã qua `validate` vào drone giả lập. */
+/** Apply a command that passed `validate` to the simulated drone. */
 export function applyCommand(s: SimDrone, c: Command, r: () => number): void {
   const d = s.d;
   switch (c.kind) {
@@ -260,7 +260,7 @@ export function applyCommand(s: SimDrone, c: Command, r: () => number): void {
       d.missionId = `M-${z.id}-${d.missionId.split('-').pop()}`;
       s.wps = patrol(z, r);
       s.wp = 0;
-      // đang bay theo lệnh riêng (giữ / bay tới điểm) → chuyển sang tuần tra khu vực mới
+      // flying under its own command (hold / fly-to) → switch to patrolling the new zone
       if (d.status === 'airborne') { d.mode = 'patrol'; d.target = undefined; }
       break;
     }
@@ -276,7 +276,7 @@ export function applyCommand(s: SimDrone, c: Command, r: () => number): void {
 
 const wait = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
 
-/** Nguồn giả lập 1 Hz. */
+/** 1 Hz simulation source. */
 export class DroneSim implements DroneSource {
   readonly fleet: SimDrone[];
   private r: () => number;
@@ -317,18 +317,18 @@ export class DroneSim implements DroneSource {
   }
 
   /**
-   * Gửi lệnh: chờ độ trễ đường truyền; drone mất liên lạc (lúc gửi hoặc lúc tới nơi) → hết thời gian sau
-   * `CMD_TIMEOUT_MS`; không hợp lệ → từ chối; còn lại áp lệnh và trả ACK.
+   * Send a command: wait for link latency; a drone that lost its link (at send time or on arrival) → times out after
+   * `CMD_TIMEOUT_MS`; invalid → rejected; otherwise apply the command and return ACK.
    */
   async send(id: string, cmd: Command): Promise<CmdResult> {
     const s = this.fleet.find((x) => x.d.id === id);
-    if (!s) return { ok: false, code: 'rejected', reason: 'Không tìm thấy drone' };
+    if (!s) return { ok: false, code: 'rejected', reason: 'Drone not found' };
     const [lo, hi] = SIM.latencyMs;
     const lat = lo + Math.random() * (hi - lo);
     await wait(lat);
     if (s.d.status === 'lost') {
       await wait(CMD_TIMEOUT_MS - lat);
-      return { ok: false, code: 'timeout', reason: 'Drone mất liên lạc — lệnh không tới nơi' };
+      return { ok: false, code: 'timeout', reason: 'Drone link lost — command did not arrive' };
     }
     const why = validate(s.d, cmd, { windMs: windAt(s.d.zoneId).speedMs });
     if (why) return { ok: false, code: 'rejected', reason: why };

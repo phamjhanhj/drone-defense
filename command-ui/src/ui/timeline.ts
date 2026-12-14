@@ -18,7 +18,7 @@ export function mountTimeline(root: HTMLElement, store: DroneStore) {
   root.className = 'tl';
   const top = el('div', 'tl-top');
   const leg = el('span', 'leg');
-  leg.append(el('i'), document.createTextNode('Độ cao TB đội (m)'));
+  leg.append(el('i'), document.createTextNode('Fleet avg altitude (m)'));
   top.append(el('h3', '', '◔ MISSION TIMELINE'), leg);
   const chart = el('div', 'tl-chart');
   const canvas = el('canvas');
@@ -26,7 +26,7 @@ export function mountTimeline(root: HTMLElement, store: DroneStore) {
   const ctl = el('div', 'tl-ctl');
   const mode = el('span', 'mode');
   const back = el('button', 'cbtn', '⏪ 1′');
-  back.title = 'Lùi 1 phút';
+  back.title = 'Back 1 minute';
   const play = el('button', 'cbtn play');
   const speeds = el('span', 'seg');
   const speedBtns = SPEEDS.map((s) => {
@@ -42,7 +42,7 @@ export function mountTimeline(root: HTMLElement, store: DroneStore) {
   const at = el('span', 'at');
   const ago = el('span', 'ago');
   const live = el('button', 'cbtn live', 'LIVE ●');
-  live.title = 'Về thời gian thực (L)';
+  live.title = 'Return to real time (L)';
   ctl.append(mode, back, play, speeds, el('span', 'tspace'), span, at, ago, live);
   root.append(top, chart, ctl);
 
@@ -71,7 +71,7 @@ export function mountTimeline(root: HTMLElement, store: DroneStore) {
     mode.textContent = isLive ? 'LIVE' : 'REPLAY';
     mode.className = `mode ${isLive ? 'is-live' : 'is-replay'}`;
     play.textContent = playing ? '❚❚' : '▶';
-    play.title = isLive ? 'Tua lại 5 phút và phát' : playing ? 'Dừng (Space)' : 'Phát (Space)';
+    play.title = isLive ? 'Rewind 5 minutes and play' : playing ? 'Pause (Space)' : 'Play (Space)';
     speedBtns.forEach((b, i) => b.classList.toggle('on', SPEEDS[i] === speed));
     slider.min = String(start);
     slider.max = String(end);
@@ -80,7 +80,7 @@ export function mountTimeline(root: HTMLElement, store: DroneStore) {
     at.textContent = hms(t);
     ago.textContent = isLive ? '' : delta(end - t);
     span.textContent = `${Math.max(1, Math.round((end - start) / 60_000))}′`;
-    span.title = 'Độ dài lịch sử đã ghi';
+    span.title = 'Length of recorded history';
     live.disabled = isLive;
     // LIVE: giờ hiện tại có thể lớn hơn khung lịch sử cuối → kẹp trong [0, 100]% để con trỏ không tràn ra ngoài
     const frac = Math.min(1, Math.max(0, (t - start) / Math.max(1, end - start)));

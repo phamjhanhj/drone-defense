@@ -1,8 +1,8 @@
 /**
- * Vòm phạm vi sóng quanh mỗi căn cứ — theo lớp `domes` của rassvet-tracker (`eovi-demo/src/layers/defs/battlefield.ts`):
- * nửa ellipsoid bán trong suốt có lưới viền nhấp nháy nhẹ, cộng vòng nét đứt trên mặt đất đúng bán kính liên lạc
- * (`Zone.radioRangeM`, cùng mô hình RSSI của giả lập — `sim/sensor.ts`).
- * Viền đất đổi màu khi có drone của khu vực ở rìa (vàng, tín hiệu yếu) hoặc ra ngoài vùng phủ sóng (đỏ).
+ * Radio range dome around each base — after the `domes` layer of rassvet-tracker (`eovi-demo/src/layers/defs/battlefield.ts`):
+ * a translucent half-ellipsoid with a gently pulsing outline grid, plus a dashed ground ring at exactly the radio range
+ * (`Zone.radioRangeM`, same RSSI model as the simulation — `sim/sensor.ts`).
+ * The ground ring changes colour when a zone drone is at the edge (amber, weak signal) or out of coverage (red).
  */
 import {
   Cartesian2,
@@ -43,7 +43,7 @@ export class DomeLayer {
     ZONES.forEach((z, i) => {
       const c = Color.fromCssColorString(z.color);
       const R = z.radioRangeM;
-      /** tình trạng liên lạc xấu nhất của drone trong khu vực (bỏ drone đang chờ ở căn cứ) */
+      /** worst link condition among the zone's drones (ignoring drones waiting at base) */
       const worst = () => {
         let w: Color | null = null;
         for (const d of store.list()) {
@@ -89,7 +89,7 @@ export class DomeLayer {
         label: {
           text: new CallbackProperty(() => {
             const w = worst();
-            return `PHẠM VI SÓNG · ${Math.round(R / 1000)} KM${w === RED ? ' · CÓ UAV NGOÀI VÙNG' : w === AMBER ? ' · CÓ UAV Ở RÌA' : ''}`;
+            return `RADIO RANGE · ${Math.round(R / 1000)} KM${w === RED ? ' · UAV OUT OF RANGE' : w === AMBER ? ' · UAV AT EDGE' : ''}`;
           }, false) as any,
           font: '600 10px "JetBrains Mono"',
           fillColor: new CallbackProperty(() => (worst() ?? c).withAlpha(A()), false) as any,
@@ -101,7 +101,7 @@ export class DomeLayer {
       });
     });
 
-    // Chân vòm theo mặt đất khi bật địa hình (độ cao tile mịn dần → làm mới định kỳ, chỉ gán khi đổi > 5 m).
+    // Dome base follows the ground when terrain is on (tile heights refine over time → refresh periodically, assign only on change > 5 m).
     const lift = () => {
       for (const x of positions) {
         const h = ground(x.lon, x.lat);

@@ -123,6 +123,25 @@ input, select { font: inherit; color: inherit; }
 .btn.on { background: var(--cy); color: #021018; }
 .btn.sm { flex: 0 0 auto; padding: 4px 8px; font-size: 9.5px; }
 .actions.live { margin-top: 6px; }
+.actions .btn { padding: 7px 4px; letter-spacing: .08em; white-space: nowrap; }
+.btn:disabled { opacity: .35; pointer-events: none; }
+.btn.danger { color: var(--red); border-color: rgba(255,75,75,.5); background: rgba(255,75,75,.07); }
+.btn.danger:hover { background: rgba(255,75,75,.18); }
+.btn.danger.armed { background: var(--red); color: #1a0505; }
+.cmd-note { margin-top: 6px; font: 600 10px var(--mono); letter-spacing: .04em; color: var(--green, #8bd450); }
+.cmd-note.bad { color: var(--red); }
+.cmd-note:empty { display: none; }
+.cam-feed { position: relative; margin-top: 8px; aspect-ratio: 16 / 10; overflow: hidden; background: #050706; border: 1px solid var(--panel-bd); border-radius: 6px; }
+.cam-feed img { position: absolute; left: 50%; top: 50%; margin: 0; translate: -50% -50%; max-width: none; will-change: transform; transform-origin: 50% 50%; }
+.cam-feed:not(.ready)::before { content: 'ACQUIRING GPS IMAGERY…'; position: absolute; inset: 0; display: grid; place-items: center; font: 700 10px var(--mono); letter-spacing: .14em; color: var(--muted); }
+.cam-feed.off::after { content: 'NO SIGNAL'; position: absolute; inset: 0; display: grid; place-items: center; font: 700 11px var(--mono); letter-spacing: .18em; color: var(--muted); background: #050706; }
+.cam-hud { position: absolute; inset: 0; pointer-events: none; font: 600 9px var(--mono); letter-spacing: .06em; color: #fff; text-shadow: 0 0 3px #000; }
+.cam-tag { position: absolute; left: 6px; top: 5px; color: var(--red); }
+.cam-info { position: absolute; left: 6px; bottom: 5px; right: 6px; }
+.cam-cross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; translate: -50% -50%; border: 1px solid var(--accent); border-radius: 50%; }
+.cam-cross::before, .cam-cross::after { content: ''; position: absolute; background: var(--accent); }
+.cam-cross::before { left: 50%; top: -5px; bottom: -5px; width: 1px; }
+.cam-cross::after { top: 50%; left: -5px; right: -5px; height: 1px; }
 .btn.live { --c: var(--amber); color: var(--c); border-color: rgba(255,181,71,.5); background: rgba(255,181,71,.08); letter-spacing: .06em; white-space: nowrap; }
 .btn.live:hover { background: rgba(255,181,71,.18); border-color: var(--c); }
 

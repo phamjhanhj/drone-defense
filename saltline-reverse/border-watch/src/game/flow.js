@@ -766,7 +766,7 @@ export function createFlow({ world, rig, hud, sfx, sensors, params }) {
   function warp(id) {
     id = WARP_ALIAS[id] || id;
     const i = ORDER.indexOf(id);
-    if (i < 0) throw new Error(`?beat=${id} không hợp lệ. Có: ${ORDER.join(', ')}`);
+    if (i < 0) throw new Error(`?beat=${id} is not valid. Available: ${ORDER.join(', ')}`);
     if (id !== 'TITLE') { hud.hideTitle(); hud.setVisible(true); }
     const after = (k) => i > ORDER.indexOf(k);
     const at = (k) => i >= ORDER.indexOf(k);

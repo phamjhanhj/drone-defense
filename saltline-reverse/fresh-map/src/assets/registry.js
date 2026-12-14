@@ -25,7 +25,7 @@ export const exported = {
 export async function createAsset(name, opts = {}) {
   if (factories[name]) return factories[name](THREE, opts);
   if (exported[name]) return loadExportedAsset(exported[name], name);
-  throw new Error(`Asset "${name}" chưa đăng ký. Có: ${Object.keys(factories).join(', ')} | ${Object.keys(exported).join(', ')}`);
+  throw new Error(`Asset "${name}" is not registered. Available: ${Object.keys(factories).join(', ')} | ${Object.keys(exported).join(', ')}`);
 }
 
 export const listAssets = () => ({ procedural: Object.keys(factories), exported: Object.keys(exported) });

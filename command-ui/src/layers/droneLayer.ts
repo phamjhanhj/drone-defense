@@ -1,8 +1,8 @@
 /**
- * Lớp drone trên bản đồ — theo mẫu `satBillboards` của rassvet-tracker (`eovi-demo/src/layers/defs/space.ts`):
- * billboard SVG + nhãn callsign, màu theo trạng thái (chọn = cyan), mọi giá trị động qua CallbackProperty.
- * Thêm: xoay theo heading, vị trí nội suy giữa 2 tick (store.interp), vệt bay ngắn, vết cảm biến dưới drone,
- * model GLB 3D khi camera gần (`public/models`, từ eovi-demo `public/models/scene`), đường truyền dữ liệu căn cứ → drone.
+ * Drone layer on the map — after the `satBillboards` pattern of rassvet-tracker (`eovi-demo/src/layers/defs/space.ts`):
+ * SVG billboard + callsign label, colour by status (selected = cyan), all dynamic values via CallbackProperty.
+ * Plus: heading rotation, position interpolated between 2 ticks (store.interp), short trail, sensor footprint under the drone,
+ * 3D GLB model when the camera is close (`public/models`, from eovi-demo `public/models/scene`), base → drone data link.
  */
 import {
   Cartesian2,
@@ -36,9 +36,9 @@ import { layers } from './layerState';
 import { droneIconUrl } from './icon';
 
 export const DRONE_PREFIX = 'drone:';
-/** Dưới khoảng cách này (m) vẽ model 3D thay cho icon. */
+/** Closer than this (m): draw the 3D model instead of the icon. */
 export const MODEL_FAR = 40_000;
-/** Mọi loại UAV dùng chung một model máy bay (đồng nhất như ảnh mẫu). */
+/** All UAV types share one aircraft model (uniform, like the reference image). */
 const modelUrl = () => `${import.meta.env.BASE_URL}models/drone.glb`;
 
 const colorCache = new Map<string, Color>();
@@ -54,7 +54,7 @@ export class DroneLayer {
   private entities = new Map<string, Entity>();
   hovered: string | null = null;
 
-  /** độ cao camera (m) — dùng để ẩn nhãn khi nhìn xa */
+  /** camera height (m) — used to hide labels when zoomed out */
   private camH: () => number;
 
   private ground: (lon: number, lat: number) => number;
@@ -86,9 +86,9 @@ export class DroneLayer {
   private add(id: string) {
     const store = this.store;
     const ground = this.ground;
-    // REPLAY trước khi drone xuất hiện trong lịch sử: dùng bản live cuối cùng
+    // REPLAY before the drone appears in history: use the latest live sample
     const cur = () => store.get(id) ?? store.tracks.get(id)!.cur;
-    /** độ cao tuyệt đối = mặt đất (khi bật địa hình) + độ cao bay AGL × altScale */
+    /** absolute altitude = ground (when terrain is on) + flight altitude AGL × altScale */
     const pos = (altScale = 1) => new CallbackProperty(() => {
       const p = store.interp(id);
       return p ? Cartesian3.fromDegrees(p.lon, p.lat, ground(p.lon, p.lat) + p.altM * altScale + (altScale ? 0 : 5)) : undefined;
@@ -128,7 +128,7 @@ export class DroneLayer {
         color: new CallbackProperty(() => (this.dimmed(cur()) ? col('#ffffff', 0.25) : Color.WHITE), false) as any,
         verticalOrigin: VerticalOrigin.CENTER,
         scaleByDistance: new NearFarScalar(5e4, 1.1, 2.5e7, 0.6),
-        // bỏ depth test khi ở gần (drone bay thấp không bị mặt đất che), ở xa thì mặt sau địa cầu vẫn che
+        // skip depth test when close (low-flying drones aren't hidden by the ground); far away the back of the globe still occludes
         disableDepthTestDistance: 2e6,
       },
       label: {
@@ -140,14 +140,14 @@ export class DroneLayer {
         fillColor: new CallbackProperty(() => col(this.hex(id)), false) as any,
         outlineColor: Color.BLACK, outlineWidth: 4, style: LabelStyle.FILL_AND_OUTLINE,
         pixelOffset: new Cartesian2(18, 0), horizontalOrigin: HorizontalOrigin.LEFT, verticalOrigin: VerticalOrigin.CENTER,
-        // chỉ hiện khi đã zoom vào khu vực (toàn cảnh Ukraine: các drone cùng khu vực chụm lại, nhãn đè nhau);
-        // drone đang chọn thì luôn hiện
+        // only shown once zoomed into a zone (Ukraine overview: drones in the same zone cluster, labels overlap);
+        // the selected drone is always shown
         distanceDisplayCondition: new DistanceDisplayCondition(0, 4e6),
         show: new CallbackProperty(() => !this.dimmed(cur()) && (state.selected === id || this.camH() < 7e5), false) as any,
         disableDepthTestDistance: 2e6,
       },
       polyline: {
-        // vệt bay (live hoặc từ lịch sử khi REPLAY); dựng lại khi dữ liệu/khung/địa hình đổi, nối thêm điểm nội suy mỗi frame
+        // trail (live, or from history during REPLAY); rebuilt when data/frame/terrain changes, with an interpolated point appended every frame
         positions: new CallbackProperty(() => {
           const key = `${store.version}:${this.groundEpoch()}`;
           if (trailKey !== key) {
@@ -168,8 +168,8 @@ export class DroneLayer {
     });
     this.entities.set(id, e);
 
-    // Vết quét cảm biến (cùng mô hình với tính độ phủ — `sim/sensor.ts`), chỉ khi đang quét và nhìn đủ gần.
-    // Cùng giá trị cho hai bán trục trong một frame (lệch nhau Cesium báo lỗi).
+    // Sensor footprint (same model as coverage computation — `sim/sensor.ts`), only while scanning and viewed from close enough.
+    // Same value for both semi-axes within one frame (Cesium errors if they differ).
     const radius = perFrame(() => sensorRadiusM(cur().altM));
     const fpH = perFrame(() => { const p = store.interp(id); return p ? ground(p.lon, p.lat) + 5 : 0; });
     this.ds.entities.add({
@@ -185,9 +185,9 @@ export class DroneLayer {
       },
     });
 
-    // Đường truyền căn cứ → drone (nét đứt màu theo chất lượng link + chấm dữ liệu chạy, kiểu `fx.packets` của eovi-demo):
-    // hiện khi drone đang chọn hoặc khu vực của nó đang lọc; mất liên lạc thì không vẽ.
-    // Căn cứ lấy theo khu vực hiện tại (lệnh CHUYỂN KHU VỰC đổi `zoneId`).
+    // Base → drone data link (dashed, coloured by link quality + moving data dots, like eovi-demo `fx.packets`):
+    // shown when the drone is selected or its zone is filtered; not drawn when the link is lost.
+    // The base comes from the current zone (the REASSIGN ZONE command changes `zoneId`).
     const baseP = () => {
       const b = zoneById(cur().zoneId)?.base ?? cur();
       return P(b.lon, b.lat, ground(b.lon, b.lat) + 30);

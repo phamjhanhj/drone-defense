@@ -11,15 +11,15 @@ const T0 = 1_700_000_000_000;
 function feed(st: DroneStore, n: number, step = 1000) {
   const fleet = createFleet(3, 7, undefined, T0);
   for (let i = 0; i < n; i++) {
-    // mỗi khung dịch drone lên Bắc 0,001° để kiểm tra nội suy / vệt bay
+    // each frame shifts the drone north by 0.001° to test interpolation / trail
     const list: Drone[] = fleet.map((s) => ({ ...s.d, status: 'airborne', lat: s.d.lat + i * 0.001, lastSeen: T0 + i * step }));
     st.ingest(list, i * step, T0 + i * step);
   }
   return fleet;
 }
 
-describe('DroneStore · lịch sử & REPLAY', () => {
-  it('LIVE mặc định; setTime vào REPLAY, trả dữ liệu đúng khung', () => {
+describe('DroneStore · history & REPLAY', () => {
+  it('LIVE by default; setTime enters REPLAY and returns the right frame', () => {
     const st = new DroneStore(noop);
     const fleet = feed(st, 10);
     expect(st.live).toBe(true);
@@ -29,14 +29,14 @@ describe('DroneStore · lịch sử & REPLAY', () => {
     expect(st.now()).toBe(T0 + 3_500);
   });
 
-  it('nội suy giữa 2 khung khi REPLAY', () => {
+  it('interpolates between 2 frames during REPLAY', () => {
     const st = new DroneStore(noop);
     const fleet = feed(st, 10);
     st.setTime(T0 + 4_250);
     expect(st.interp('D01')!.lat).toBeCloseTo(fleet[0].d.lat + 0.00425, 9);
   });
 
-  it('setTime vượt cuối lịch sử hoặc null → về LIVE; trước đầu → kẹp về khung đầu', () => {
+  it('setTime past end of history or null → back to LIVE; before start → clamped to first frame', () => {
     const st = new DroneStore(noop);
     feed(st, 5);
     st.setTime(T0 + 999_999);
@@ -47,28 +47,28 @@ describe('DroneStore · lịch sử & REPLAY', () => {
     expect(st.live).toBe(true);
   });
 
-  it('vệt bay REPLAY lấy từ lịch sử tới thời điểm xem', () => {
+  it('REPLAY trail is taken from history up to the viewed time', () => {
     const st = new DroneStore(noop);
     feed(st, 20);
     st.setTime(T0 + 5_000);
     expect(st.trail('D01')).toHaveLength(6);
   });
 
-  it('lịch sử cắt theo HISTORY_MS', () => {
+  it('history is trimmed by HISTORY_MS', () => {
     const st = new DroneStore(noop);
     feed(st, 5, HISTORY_MS / 2);
     expect(st.history.length).toBe(3);
   });
 
-  it('scanSamples: mỗi drone đang quét trong cửa sổ → 3 số [lat, lon, bán kính]', () => {
+  it('scanSamples: each drone scanning in the window → 3 numbers [lat, lon, radius]', () => {
     const st = new DroneStore(noop);
     feed(st, 10);
-    // xem tại thời điểm trong lịch sử (≥ khung cuối thì đã là LIVE): cửa sổ [4,5 s; 8,5 s] chứa khung 5…8 + khung 4 (≤ 4,5 s)
+    // view at a time within history (≥ last frame is already LIVE): window [4.5 s; 8.5 s] contains frames 5…8 + frame 4 (≤ 4.5 s)
     st.setTime(T0 + 8_500);
     expect(st.scanSamples(4_000).length).toBe(5 * 3 * 3);
   });
 
-  it('series trả đúng mẫu telemetry 5 giây và dùng khung replay đang xem', () => {
+  it('series returns 5-second telemetry samples and uses the viewed replay frame', () => {
     const st = new DroneStore(noop); const fleet = feed(st, 12, 1000);
     st.setTime(T0 + 10_500);
     const series = st.series('D01', 'batteryPct', 10_000, 5000);
@@ -78,8 +78,8 @@ describe('DroneStore · lịch sử & REPLAY', () => {
   });
 });
 
-describe('DroneStore · lệnh', () => {
-  it('send ghi log pending → kết quả; goto nhóm xếp vòng quanh đích', async () => {
+describe('DroneStore · commands', () => {
+  it('send logs pending → result; group goto spreads in a ring around the target', async () => {
     const sent: [string, Command][] = [];
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -98,7 +98,7 @@ describe('DroneStore · lệnh', () => {
     for (const [, c] of sent) expect(distanceM({ lat: 50, lon: 30 }, { lat: c.lat!, lon: c.lon! })).toBeCloseTo(400, -1);
   });
 
-  it('REPLAY → không gửi lệnh', async () => {
+  it('REPLAY → commands are not sent', async () => {
     let calls = 0;
     const st = new DroneStore({ ...noop, send: async () => { calls++; return { ok: true, code: 'ack' }; } });
     feed(st, 5);
@@ -109,7 +109,7 @@ describe('DroneStore · lệnh', () => {
     expect(calls).toBe(0);
   });
 
-  it('spreadTargets: n điểm cách tâm ~400 m, 1 điểm thì đúng tâm', () => {
+  it('spreadTargets: n points ~400 m from the centre, a single point is the exact centre', () => {
     const c = { lat: 48, lon: 35 };
     expect(spreadTargets(c, 1)).toEqual([c]);
     const pts = spreadTargets(c, 5);

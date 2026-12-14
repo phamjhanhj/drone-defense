@@ -58,23 +58,24 @@ function wireAlerts(store: DroneStore) {
     const extra: { key: string; level: 'warn' | 'crit'; text: string; droneId: string }[] = [];
     for (const d of live) {
       const w = windAt(d.zoneId);
-      if (w.speedMs > windLimit(d.type)) extra.push({ key: `wind|${d.id}`, level: 'warn', text: `Gió vượt giới hạn · ${w.speedMs.toFixed(1)} m/s`, droneId: d.id });
-      if (d.sep) extra.push({ key: `separation|${d.id}`, level: 'warn', text: 'Tự tách độ cao · tăng 80 m trong 60 giây', droneId: d.id });
+      if (w.speedMs > windLimit(d.type)) extra.push({ key: `wind|${d.id}`, level: 'warn', text: `Wind exceeds limit · ${w.speedMs.toFixed(1)} m/s`, droneId: d.id });
+      if (d.sep) extra.push({ key: `separation|${d.id}`, level: 'warn', text: 'Altitude separation · climbing 80 m for 60 s', droneId: d.id });
     }
     alertCenter.update(live, pair, extra);
   });
   bus.on('cmd', (e: CmdEntry) => {
-    if (e.state === 'rejected') alertCenter.record('warn', 'command', `Lệnh bị từ chối: ${e.reason ?? e.text}`, e.id);
-    else if (e.state === 'timeout') alertCenter.record('crit', 'command', `Lệnh hết thời gian: ${e.text}`, e.id);
+    if (e.state === 'rejected') alertCenter.record('warn', 'command', `Command rejected: ${e.reason ?? e.text}`, e.id);
+    else if (e.state === 'timeout') alertCenter.record('crit', 'command', `Command timed out: ${e.text}`, e.id);
   });
 }
 
 /** Camera theo sự kiện: bay tới vùng / drone, chọn drone → bám gần (chase) để thấy máy bay 3D, chùm quét và tuyến bay. */
 function wireCamera(viewer: Viewer, store: DroneStore, drones: DroneLayer) {
-  const flyTo = (lon: number, lat: number, h: number, radius: number, pitchDeg: number, range: number, duration: number) =>
+  const flyTo = (lon: number, lat: number, h: number, radius: number, pitchDeg: number, range: number, duration: number, complete?: () => void) =>
     viewer.camera.flyToBoundingSphere(new BoundingSphere(Cartesian3.fromDegrees(lon, lat, h), radius), {
       offset: new HeadingPitchRange(0, CMath.toRadians(pitchDeg), range),
       duration,
+      complete,
     });
 
   const flyToDrone = (id: string) => {
@@ -101,21 +102,30 @@ function wireCamera(viewer: Viewer, store: DroneStore, drones: DroneLayer) {
     if (id) { if (state.followed !== id) ui.follow(id); }
     else if (state.followed) ui.follow(null);
   });
+  let quiet = false;
   bus.on('follow', (id: string) => {
     // entity của drone được tạo ở tick `update` đầu tiên → khi mở trang với ?select= có thể chưa có, thử lại vài lần
     let tries = 0;
     const attach = () => {
       if (state.followed !== id) return;
       const e = drones.entity(id);
-      if (e) viewer.trackedEntity = e;
-      else if (++tries < 20) setTimeout(attach, 300);
+      if (!e) { if (++tries < 20) setTimeout(attach, 300); return; }
+      // Lần chọn đầu: bounding sphere của entity chưa sẵn sàng nên trackedEntity không tự bay tới được.
+      // Bay tới drone bằng tọa độ trước, bay xong mới bám (không phụ thuộc trạng thái render của entity).
+      const p = store.interp(id);
+      quiet = true; viewer.trackedEntity = undefined; quiet = false; // thôi bám drone cũ (không đồng bộ ngược state)
+      viewer.camera.cancelFlight();
+      if (!p) { viewer.trackedEntity = e; return; }
+      flyTo(p.lon, p.lat, p.altM, 500, -55, 25_000, 1.6, () => {
+        if (state.followed === id) viewer.trackedEntity = e;
+      });
     };
     attach();
   });
   bus.on('unfollow', () => { viewer.trackedEntity = undefined; });
   // Cesium tự bỏ bám (vd. entity bị xoá) → đồng bộ lại trạng thái
   viewer.trackedEntityChanged.addEventListener(() => {
-    if (!viewer.trackedEntity && state.followed) ui.follow(null);
+    if (!quiet && !viewer.trackedEntity && state.followed) ui.follow(null);
   });
   return flyToDrone;
 }
@@ -163,16 +173,16 @@ export async function boot() {
   const q = new URLSearchParams(location.search);
   const seed = Number.parseInt(q.get('seed') ?? '', 10);
   // Nhãn Cesium vẽ vào canvas một lần: chờ font tải xong (tối đa 3 s) để không ra font dự phòng.
-  loader.set('TẢI FONT', 0.1);
+  loader.set('LOADING FONTS', 0.1);
   await Promise.race([
     Promise.all(['600 12px "Rajdhani"', '600 11px "JetBrains Mono"'].map((f) => document.fonts.load(f))),
     new Promise((r) => setTimeout(r, 3000)),
   ]).catch(() => {});
-  loader.set('KHỞI TẠO BẢN ĐỒ', 0.2);
+  loader.set('INITIALIZING MAP', 0.2);
   const map = await createViewer(byId('cz'));
   const { viewer } = map;
 
-  loader.set('DỰNG LỚP', 0.3);
+  loader.set('BUILDING LAYERS', 0.3);
   const sim = new DroneSim(fleetSize(), Number.isFinite(seed) ? seed : 7);
   const store = new DroneStore(sim);
   wireAlerts(store);

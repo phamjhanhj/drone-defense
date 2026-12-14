@@ -1,9 +1,9 @@
 /**
- * Lớp khu vực giám sát: vùng tròn mờ + viền phát sáng + nhãn (tên, số drone đang bay, % độ phủ) + căn cứ có xung lan toả.
- * - Vùng và viền bám mặt đất (ground primitive / clampToGround) → đúng cả khi bật địa hình 3D.
- * - Nhãn ở mép Bắc vòng (không đè nhãn thành phố): gần = 2 dòng, toàn cảnh = gọn; tầm địa cầu = một nhãn tổng UKRAINE.
- * - Bật/tắt + độ mờ: lớp `zones` (layerState).
- * Id entity: `zone:<id>` / `zone:<id>:label` (pick lấy phần thứ 2).
+ * Surveillance zone layer: translucent circle + glowing outline + label (name, airborne drone count, coverage %) + base with expanding pulse.
+ * - Area and outline clamp to the ground (ground primitive / clampToGround) → correct with 3D terrain on.
+ * - Label at the north edge of the ring (doesn't cover city labels): near = 2 lines, overview = compact; globe view = a single UKRAINE summary label.
+ * - On/off + opacity: `zones` layer (layerState).
+ * Entity ids: `zone:<id>` / `zone:<id>:label` (pick uses the 2nd part).
  */
 import {
   Cartesian2,
@@ -28,9 +28,9 @@ import type { DroneStore } from '../sim/store';
 import { pulse } from './fx';
 import { layers } from './layerState';
 
-/** Xa hơn ngưỡng này (m): ẩn nhãn từng khu vực, chỉ hiện nhãn tổng "UKRAINE". */
+/** Farther than this (m): hide per-zone labels, show only the "UKRAINE" summary label. */
 const LABEL_SWITCH = 3.2e6;
-/** Camera thấp hơn (m): nhãn khu vực đầy đủ 2 dòng. */
+/** Camera lower than this (m): full 2-line zone label. */
 const DETAIL_H = 9e5;
 
 export const ZONE_PREFIX = 'zone:';
@@ -43,7 +43,7 @@ export function zoneRing(z: Zone, n = 96, radiusM = z.radiusM, center = z.center
 }
 
 export interface ZoneLayerDeps {
-  /** % độ phủ cảm biến của khu vực (null khi chưa tính) */
+  /** sensor coverage % of the zone (null when not yet computed) */
   coverPct(id: string): number | null;
   ground(lon: number, lat: number): number;
 }
@@ -59,14 +59,14 @@ export class ZoneLayer {
     bus.on('layers', sync);
     sync();
 
-    // Tầm địa cầu: một nhãn tổng cho cả vùng thay vì 6 nhãn khu vực chồng lên nhau.
+    // Globe view: one summary label for the whole region instead of 6 overlapping zone labels.
     const CY = Color.fromCssColorString('#ff6a1f');
     this.ds.entities.add({
       position: Cartesian3.fromDegrees(31.2, 49.2, 5_000),
       label: {
         text: new CallbackProperty(() => {
           const n = store.list().filter((d) => d.status === 'airborne').length;
-          return `UKRAINE\n${n} UAV ĐANG BAY · ${ZONES.length} KHU VỰC`;
+          return `UKRAINE\n${n} UAV AIRBORNE · ${ZONES.length} ZONES`;
         }, false) as any,
         font: '700 15px "Rajdhani"',
         fillColor: new CallbackProperty(() => CY.withAlpha(A()), false) as any,
@@ -82,13 +82,13 @@ export class ZoneLayer {
       const c = Color.fromCssColorString(z.color);
       const active = () => !state.zoneFilter || state.zoneFilter === z.id;
       const airborne = () => store.list().filter((d) => d.zoneId === z.id && d.status === 'airborne').length;
-      const cov = () => { const p = deps.coverPct(z.id); return p === null ? '' : ` · PHỦ ${Math.round(p)}%`; };
+      const cov = () => { const p = deps.coverPct(z.id); return p === null ? '' : ` · COVERAGE ${Math.round(p)}%`; };
       const north = destination(z.center, 0, z.radiusM);
       this.ds.entities.add({
         id: `${ZONE_PREFIX}${z.id}:label`,
         position: Cartesian3.fromDegrees(north.lon, north.lat, 3_000),
         label: {
-          // gần: 2 dòng (tên + nhiệm vụ); toàn cảnh Ukraine: 1 dòng gọn để các khu vực gần nhau không đè nhau
+          // near: 2 lines (name + task); Ukraine overview: 1 compact line so nearby zones don't overlap
           text: new CallbackProperty(() => (camH() < DETAIL_H
             ? `${z.id} · ${z.name} · ${airborne()} UAV${cov()}\n${z.task.toUpperCase()}`
             : `${z.name} · ${airborne()}`), false) as any,
@@ -104,7 +104,7 @@ export class ZoneLayer {
         id: ZONE_PREFIX + z.id,
         name: z.name,
         position: Cartesian3.fromDegrees(z.center.lon, z.center.lat, 3_000),
-        // không đặt `height` → Cesium vẽ bằng ground primitive, phủ đúng lên địa hình
+        // no `height` → Cesium draws it as a ground primitive, draped over the terrain
         ellipse: {
           semiMajorAxis: z.radiusM,
           semiMinorAxis: z.radiusM,

@@ -8,22 +8,22 @@ import { BASE_LABEL, LAYER_DEFS, layers, view, type BaseMode, type LayerId } fro
 import type { TerrainStatus } from '../map/viewer';
 import { drawerOpen, openDrawer, registerDrawer } from './drawer';
 
-const TERRAIN_TXT: Record<TerrainStatus, string> = { off: '', loading: 'ĐANG TẢI', on: '', error: 'LỖI' };
+const TERRAIN_TXT: Record<TerrainStatus, string> = { off: '', loading: 'LOADING', on: '', error: 'ERROR' };
 
 export function mountLayerPanel(root: HTMLElement, toggleBtn: HTMLElement, map: { baseShown(): string; terrainStatus(): TerrainStatus }) {
   const head = el('h3');
-  const reset = el('button', 'btn sm', 'ĐẶT LẠI');
+  const reset = el('button', 'btn sm', 'RESET');
   reset.onclick = () => layers.reset();
   const close = el('button', 'icon-btn sm', '✕');
   close.onclick = () => openDrawer(null);
   const tools = el('span', 'tools');
   tools.append(reset, close);
-  head.append(el('span', '', 'LỚP BẢN ĐỒ'), tools);
+  head.append(el('span', '', 'MAP LAYERS'), tools);
   const body = el('div', 'lp-body');
   root.append(head, body);
 
   // ----- nền -----
-  body.append(el('div', 'lg', 'NỀN BẢN ĐỒ'));
+  body.append(el('div', 'lg', 'BASEMAP'));
   const radios = new Map<BaseMode, HTMLInputElement>();
   for (const m of Object.keys(BASE_LABEL) as BaseMode[]) {
     const row = el('label', 'lr');
@@ -39,18 +39,18 @@ export function mountLayerPanel(root: HTMLElement, toggleBtn: HTMLElement, map: 
   baseSlider.type = 'range'; baseSlider.min = '0.2'; baseSlider.max = '1'; baseSlider.step = '0.05';
   baseSlider.oninput = () => layers.setBaseAlpha(Number(baseSlider.value));
   const baseNow = el('small', 'muted');
-  baseOp.append(el('span', 'nm', 'Độ sáng nền'), baseSlider);
+  baseOp.append(el('span', 'nm', 'Basemap brightness'), baseSlider);
   body.append(baseOp, baseNow);
 
   // ----- địa hình -----
-  body.append(el('div', 'lg', 'ĐỊA HÌNH'));
+  body.append(el('div', 'lg', 'TERRAIN'));
   const tRow = el('label', 'lr');
   const tChk = el('input');
   tChk.type = 'checkbox';
   tChk.onchange = () => layers.setTerrain(tChk.checked);
   const tStat = el('span', 'ld');
-  tRow.append(tChk, el('span', 'nm', 'Địa hình 3D · ArcGIS World Elevation'), tStat);
-  tRow.title = 'Độ cao bay của drone tính trên mặt đất (AGL) khi bật';
+  tRow.append(tChk, el('span', 'nm', '3D terrain · ArcGIS World Elevation'), tStat);
+  tRow.title = 'When enabled, drone flight altitude is measured above ground level (AGL)';
   body.append(tRow);
 
   // ----- các lớp -----
@@ -68,7 +68,7 @@ export function mountLayerPanel(root: HTMLElement, toggleBtn: HTMLElement, map: 
     dot.style.color = d.color;
     const sl = el('input');
     sl.type = 'range'; sl.min = '0'; sl.max = '1'; sl.step = '0.05';
-    sl.title = 'Độ mờ';
+    sl.title = 'Opacity';
     sl.oninput = () => layers.set(d.id, { opacity: Number(sl.value) });
     row.append(chk, dot, el('span', 'nm', d.name), sl);
     rows.set(d.id, { chk, sl });
@@ -79,8 +79,8 @@ export function mountLayerPanel(root: HTMLElement, toggleBtn: HTMLElement, map: 
     for (const [m, r] of radios) r.checked = view.base === m;
     if (document.activeElement !== baseSlider) baseSlider.value = String(view.baseAlpha);
     const shown = map.baseShown();
-    baseNow.textContent = shown === 'natural' ? '⚠ Không tải được tile nền — đang dùng Natural Earth cục bộ'
-      : view.base === 'auto' ? `Đang hiện: ${shown === 'imagery' ? 'ảnh vệ tinh' : 'bản đồ tối'}` : '';
+    baseNow.textContent = shown === 'natural' ? '⚠ Basemap tiles failed to load — using local Natural Earth'
+      : view.base === 'auto' ? `Showing: ${shown === 'imagery' ? 'satellite imagery' : 'dark map'}` : '';
     tChk.checked = view.terrain;
     const ts = map.terrainStatus();
     tStat.textContent = TERRAIN_TXT[ts];
