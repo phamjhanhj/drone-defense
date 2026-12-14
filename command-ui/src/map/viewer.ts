@@ -52,9 +52,7 @@ const BASES: Record<Kind, { url: string; credit: string; grade: Partial<Record<'
     maxLevel: 8,
   },
 };
-/** nền ảnh vệ tinh — dùng lại cho camera giả lập của drone (`ui/cameraFeed.ts`) */
-export const IMAGERY = BASES.imagery;
-const ELEV = 'https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer';
+export const ELEV = 'https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer';
 
 /** `auto`: trên AUTO.far chỉ nền tối; dưới AUTO.near chỉ ảnh vệ tinh; ở giữa hoà trộn. */
 export const AUTO = { far: 320_000, near: 110_000 };

@@ -6,17 +6,16 @@
 import { bus, el } from '../core';
 import { BASE_LABEL, LAYER_DEFS, layers, view, type BaseMode, type LayerId } from '../layers/layerState';
 import type { TerrainStatus } from '../map/viewer';
+import { drawerOpen, openDrawer, registerDrawer } from './drawer';
 
 const TERRAIN_TXT: Record<TerrainStatus, string> = { off: '', loading: 'ĐANG TẢI', on: '', error: 'LỖI' };
 
 export function mountLayerPanel(root: HTMLElement, toggleBtn: HTMLElement, map: { baseShown(): string; terrainStatus(): TerrainStatus }) {
-  root.className = 'lp box';
-  root.hidden = true;
   const head = el('h3');
   const reset = el('button', 'btn sm', 'ĐẶT LẠI');
   reset.onclick = () => layers.reset();
   const close = el('button', 'icon-btn sm', '✕');
-  close.onclick = () => setOpen(false);
+  close.onclick = () => openDrawer(null);
   const tools = el('span', 'tools');
   tools.append(reset, close);
   head.append(el('span', '', 'LỚP BẢN ĐỒ'), tools);
@@ -93,14 +92,9 @@ export function mountLayerPanel(root: HTMLElement, toggleBtn: HTMLElement, map: 
       r.sl.disabled = !layers.on(d.id);
     }
   };
-  const setOpen = (v: boolean) => {
-    root.hidden = !v;
-    toggleBtn.classList.toggle('on', v);
-    if (v) render();
-  };
-  toggleBtn.onclick = () => setOpen(root.hidden);
-  for (const ev of ['layers', 'basemap', 'terrain', 'terrain:status']) bus.on(ev, () => { if (!root.hidden) render(); });
+  registerDrawer('layers', root, toggleBtn, render);
+  for (const ev of ['layers', 'basemap', 'terrain', 'terrain:status']) bus.on(ev, () => { if (drawerOpen('layers')) render(); });
   // chế độ auto: nền đang hiện đổi theo zoom
-  setInterval(() => { if (!root.hidden) render(); }, 1000);
+  setInterval(() => { if (drawerOpen('layers')) render(); }, 1000);
   render();
 }

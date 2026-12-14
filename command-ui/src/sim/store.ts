@@ -83,7 +83,8 @@ export class DroneStore {
     const pts = cmd.kind === 'goto' && cmd.lat !== undefined && cmd.lon !== undefined && ids.length > 1
       ? spreadTargets({ lat: cmd.lat, lon: cmd.lon }, ids.length) : null;
     return Promise.all(ids.map((id, i) => {
-      const c: Command = pts ? { ...cmd, ...pts[i] } : cmd;
+      const c: Command = pts ? { ...cmd, ...pts[i] }
+        : cmd.kind === 'mission' && cmd.wps?.length && ids.length > 1 ? { ...cmd, startWp: i % cmd.wps.length } : cmd;
       const e: CmdEntry = { seq: ++this.seq, t: Date.now(), id, cmd: c, text: cmdText(c), state: 'pending' };
       const log = this.cmdLog.get(id) ?? [];
       log.unshift(e);
@@ -238,6 +239,20 @@ export class DroneStore {
       }
     }
     return Float64Array.from(out);
+  }
+
+  series(id: string, key: 'batteryPct' | 'altM' | 'speedMs' | 'rssiDbm', windowMs = 10 * 60_000, stepMs = 5000): { t: number; v: number }[] {
+    const end = this.now(), start = end - windowMs;
+    const out: { t: number; v: number }[] = [];
+    let last = -Infinity;
+    for (const f of this.history) {
+      if (f.t < start || f.t > end || f.t - last < stepMs) continue;
+      const d = f.byId.get(id); if (!d) continue;
+      out.push({ t: f.t, v: d[key] }); last = f.t;
+    }
+    const cur = this.get(id);
+    if (cur && (!out.length || out[out.length - 1].t < end)) out.push({ t: end, v: cur[key] });
+    return out;
   }
 }
 

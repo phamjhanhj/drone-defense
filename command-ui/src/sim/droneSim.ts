@@ -14,6 +14,8 @@ import { onGround } from '../data/types';
 import { ZONES, zoneById } from '../data/zones';
 import { angleDiff, bearingDeg, destination, distanceM, rng as makeRng, type LL } from './geo';
 import { linkOf, rssiAt } from './sensor';
+import { conflicts } from './conflict';
+import { windAt, type Wind } from './weather';
 
 export { linkOf };
 
@@ -39,7 +41,7 @@ export const SIM = {
   latencyMs: [300, 1200] as [number, number],
 };
 
-const TYPES = [
+export const TYPES = [
   { type: 'Quadcopter X8', speed: 16, alt: 120 },
   { type: 'VTOL Fixed-wing', speed: 28, alt: 450 },
   { type: 'Fixed-wing MALE', speed: 45, alt: 2200 },
@@ -57,6 +59,12 @@ export interface SimDrone {
   lostLeft: number;
   /** đã mất liên lạc liên tục bao lâu (s) */
   lostFor: number;
+  missionWps?: (LL & { altM: number })[];
+  missionLoop?: boolean;
+  missionName?: string;
+  sepUntil?: number;
+  sepAltM?: number;
+  originalAltM?: number;
 }
 
 function patrol(z: Zone, r: () => number): LL[] {
@@ -107,13 +115,14 @@ export function createFleet(n: number, seed = 7, zones: Zone[] = ZONES, now = Da
 }
 
 /** Bay một bước về phía `to`, quay tối đa `turnRate`·dt; trả khoảng cách còn lại tới đích. */
-function fly(s: SimDrone, to: LL, dt: number): number {
+function fly(s: SimDrone, to: LL, dt: number, env: import('../data/commands').CommandEnv & { wind?: Wind } = {}): number {
   const d = s.d;
-  const want = bearingDeg(d, to);
+  let want = bearingDeg(d, to);
   const diff = angleDiff(d.headingDeg, want);
   const maxTurn = SIM.turnRate * dt;
   d.headingDeg = (d.headingDeg + Math.max(-maxTurn, Math.min(maxTurn, diff)) + 360) % 360;
-  const p = destination(d, d.headingDeg, d.speedMs * dt);
+  let p = destination(d, d.headingDeg, d.speedMs * dt);
+  if (env.wind) p = destination(p, env.wind.dirDeg, env.wind.speedMs * dt * 0.35);
   d.lat = p.lat; d.lon = p.lon;
   return distanceM(d, to);
 }
@@ -125,7 +134,7 @@ function startRtb(d: Drone) {
   d.status = 'rtb'; d.mode = 'rtb'; d.target = undefined;
 }
 
-export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number): void {
+export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number, env: import('../data/commands').CommandEnv & { wind?: Wind } = {}): void {
   const d = s.d;
   const z = zoneById(d.zoneId)!;
 
@@ -149,22 +158,35 @@ export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number)
     d.altM = Math.max(0, d.altM - SIM.landRate * dt);
     if (d.altM <= 0) { d.status = 'landed'; d.mode = 'idle'; d.target = undefined; }
   } else if (d.status === 'airborne') {
-    d.batteryPct = Math.max(0, d.batteryPct - SIM.drainPerSec * dt);
+    const headwind = env.wind ? Math.max(0, -Math.cos(((d.headingDeg - env.wind.dirDeg) * Math.PI) / 180) * env.wind.speedMs) : 0;
+    d.batteryPct = Math.max(0, d.batteryPct - SIM.drainPerSec * dt * (1 + 0.6 * headwind / Math.max(1, s.cruise)));
     d.speedMs = s.cruise * (0.95 + r() * 0.1);
     d.altM += (d.cmdAltM - d.altM) * Math.min(1, 0.1 * dt) + (r() - 0.5) * 2;
     if (d.mode === 'goto' && d.target) {
-      if (fly(s, d.target, dt) < SIM.reachM + d.speedMs * dt) d.mode = 'hold';
+      if (fly(s, d.target, dt, env) < SIM.reachM + d.speedMs * dt) d.mode = 'hold';
+    } else if (d.mode === 'mission' && s.missionWps?.length) {
+      const wp = s.missionWps[s.wp % s.missionWps.length];
+      if (!s.sepUntil || s.sepUntil <= now) d.cmdAltM = wp.altM;
+      d.missionWps = s.missionWps;
+      d.missionWP = s.wp;
+      if (fly(s, wp, dt, env) < SIM.reachM + d.speedMs * dt) {
+        s.wp++;
+        if (s.wp >= s.missionWps.length) {
+          if (s.missionLoop) s.wp = 0;
+          else { s.wp = s.missionWps.length - 1; d.mode = 'hold'; d.target = { lat: wp.lat, lon: wp.lon }; }
+        }
+      }
     } else if (d.mode === 'hold' && d.target) {
       if (canHover(s) && distanceM(d, d.target) < SIM.reachM) d.speedMs = 0;
-      else if (canHover(s)) fly(s, d.target, dt);
+      else if (canHover(s)) fly(s, d.target, dt, env);
       else {
         // bay vòng: nhắm điểm trên vòng tròn quanh tâm, lệch 40° theo chiều kim đồng hồ
         const b = distanceM(d.target, d) < 1 ? d.headingDeg : bearingDeg(d.target, d);
-        fly(s, destination(d.target, b + 40, SIM.orbitM), dt);
+        fly(s, destination(d.target, b + 40, SIM.orbitM), dt, env);
       }
     } else {
       if (d.mode !== 'patrol') { d.mode = 'patrol'; d.target = undefined; }
-      if (fly(s, s.wps[s.wp], dt) < SIM.reachM + d.speedMs * dt) s.wp = (s.wp + 1) % s.wps.length;
+      if (fly(s, s.wps[s.wp], dt, env) < SIM.reachM + d.speedMs * dt) s.wp = (s.wp + 1) % s.wps.length;
     }
     if (d.batteryPct < SIM.rtbPct) startRtb(d);
     else if (r() < SIM.lostProb * dt) {
@@ -178,7 +200,7 @@ export function stepDrone(s: SimDrone, dt: number, r: () => number, now: number)
     d.batteryPct = Math.max(0, d.batteryPct - SIM.drainPerSec * dt);
     d.speedMs = s.cruise * 1.1;
     d.mode = 'rtb';
-    if (fly(s, z.base, dt) < SIM.reachM + d.speedMs * dt) {
+    if (fly(s, z.base, dt, env) < SIM.reachM + d.speedMs * dt) {
       d.status = 'standby'; d.mode = 'idle'; d.lat = z.base.lat; d.lon = z.base.lon; d.speedMs = 0;
     }
   } else if (d.status === 'standby') {
@@ -213,6 +235,19 @@ export function applyCommand(s: SimDrone, c: Command, r: () => number): void {
     case 'goto':
       d.status = 'airborne'; d.mode = 'goto'; d.target = { lat: c.lat!, lon: c.lon! };
       break;
+    case 'mission': {
+      const wps = c.wps ?? [];
+      if (!wps.length) break;
+      s.missionWps = wps;
+      s.missionLoop = !!c.loop;
+      s.missionName = c.missionName;
+      s.wp = Math.max(0, c.startWp ?? 0) % wps.length;
+      d.missionWps = wps;
+      d.missionWP = s.wp;
+      d.status = 'airborne'; d.mode = 'mission'; d.missionId = c.missionName ?? 'mission';
+      d.target = undefined; d.cmdAltM = wps[s.wp].altM;
+      break;
+    }
     case 'resume':
       d.status = 'airborne'; d.mode = 'patrol'; d.target = undefined;
       break;
@@ -260,7 +295,16 @@ export class DroneSim implements DroneSource {
       const dt = Math.min(5, (t - this.last) / 1000);
       this.last = t;
       const now = Date.now();
-      for (const s of this.fleet) stepDrone(s, dt, this.r, now);
+      for (const s of this.fleet) stepDrone(s, dt, this.r, now, { wind: windAt(s.d.zoneId, now) });
+      for (const c of conflicts(this.fleet.map((s) => s.d))) {
+        const highId = c.a > c.b ? c.a : c.b;
+        const s = this.fleet.find((x) => x.d.id === highId);
+        if (s && (!s.sepUntil || s.sepUntil < now)) {
+          s.originalAltM = s.d.cmdAltM; s.sepAltM = s.d.cmdAltM + 80; s.sepUntil = now + 60_000; s.d.sep = true;
+        }
+      }
+      for (const s of this.fleet) if (s.sepUntil && s.sepUntil <= now) { s.d.cmdAltM = s.originalAltM ?? s.cruiseAlt; s.d.sep = false; s.sepUntil = undefined; s.sepAltM = undefined; s.originalAltM = undefined; }
+      for (const s of this.fleet) if (s.sepAltM !== undefined) s.d.cmdAltM = s.sepAltM;
       onUpdate(this.fleet.map((s) => ({ ...s.d })));
     };
     onUpdate(this.fleet.map((s) => ({ ...s.d })));
@@ -286,7 +330,7 @@ export class DroneSim implements DroneSource {
       await wait(CMD_TIMEOUT_MS - lat);
       return { ok: false, code: 'timeout', reason: 'Drone mất liên lạc — lệnh không tới nơi' };
     }
-    const why = validate(s.d, cmd);
+    const why = validate(s.d, cmd, { windMs: windAt(s.d.zoneId).speedMs });
     if (why) return { ok: false, code: 'rejected', reason: why };
     applyCommand(s, cmd, this.r);
     return { ok: true, code: 'ack' };

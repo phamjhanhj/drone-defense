@@ -1,7 +1,7 @@
 export type DroneStatus = 'airborne' | 'rtb' | 'standby' | 'landed' | 'lost';
 export type LinkQuality = 'good' | 'degraded' | 'lost';
 /** Chế độ bay (do lệnh điều khiển đặt): tuần tra / giữ vị trí / bay tới điểm / quay về / hạ cánh / ở mặt đất. */
-export type FlightMode = 'patrol' | 'hold' | 'goto' | 'rtb' | 'land' | 'idle';
+export type FlightMode = 'patrol' | 'hold' | 'goto' | 'mission' | 'rtb' | 'land' | 'idle';
 
 export interface Drone {
   id: string;
@@ -30,6 +30,9 @@ export interface Drone {
   target?: { lat: number; lon: number };
   /** độ cao bay được lệnh (m, AGL) */
   cmdAltM: number;
+  missionWps?: ({ lat: number; lon: number; altM: number })[];
+  missionWP?: number;
+  sep?: boolean;
 }
 
 /** Drone đang ở mặt đất (chờ ở căn cứ hoặc đã hạ cánh ngoài thực địa). */
@@ -44,6 +47,7 @@ export const MODE_LABEL: Record<FlightMode, string> = {
   rtb: 'QUAY VỀ',
   land: 'HẠ CÁNH',
   idle: 'Ở MẶT ĐẤT',
+  mission: 'NHIỆM VỤ',
 };
 
 export interface Zone {
@@ -78,11 +82,11 @@ export const STATUS_LABEL: Record<DroneStatus, string> = {
 };
 
 export const STATUS_HEX: Record<DroneStatus, string> = {
-  airborne: '#3ee58f',
+  airborne: '#8bd450',
   rtb: '#ffb547',
-  standby: '#8fa3b1',
+  standby: '#9a9da3',
   landed: '#c084fc',
   lost: '#ff4b4b',
 };
 
-export const SELECT_HEX = '#5fd4ff';
+export const SELECT_HEX = '#ff6a1f';

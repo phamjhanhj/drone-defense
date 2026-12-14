@@ -17,7 +17,7 @@ const zone = (z: Omit<Zone, 'radioRangeM'>): Zone => ({
 export const ZONES: Zone[] = [
   zone({
     id: 'Z1', name: 'KYIV', task: 'Bảo vệ hạ tầng năng lượng',
-    center: { lat: 50.45, lon: 30.52 }, radiusM: 35_000, color: '#5fd4ff',
+    center: { lat: 50.45, lon: 30.52 }, radiusM: 35_000, color: '#ff6a1f',
     base: { lat: 50.33, lon: 30.2 },
   }),
   zone({

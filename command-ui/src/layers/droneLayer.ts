@@ -38,7 +38,8 @@ import { droneIconUrl } from './icon';
 export const DRONE_PREFIX = 'drone:';
 /** Dưới khoảng cách này (m) vẽ model 3D thay cho icon. */
 export const MODEL_FAR = 40_000;
-const modelUrl = (type: string) => `${import.meta.env.BASE_URL}models/${type.startsWith('Quad') ? 'hexacopter' : 'drone'}.glb`;
+/** Mọi loại UAV dùng chung một model máy bay (đồng nhất như ảnh mẫu). */
+const modelUrl = () => `${import.meta.env.BASE_URL}models/drone.glb`;
 
 const colorCache = new Map<string, Color>();
 const col = (hex: string, a = 1) => {
@@ -105,15 +106,15 @@ export class DroneLayer {
         const p = position.getValue(t as any) as Cartesian3 | undefined;
         return p ? orientHeading(p, cur().headingDeg, q) : undefined;
       }, false) as any,
-      viewFrom: new Cartesian3(0, -9_000, 7_000) as any,
+      viewFrom: new Cartesian3(0, -2_600, 1_700) as any,
       model: {
-        uri: modelUrl(cur().type),
-        minimumPixelSize: 56,
+        uri: modelUrl(),
+        minimumPixelSize: 96,
         maximumScale: 400,
         shadows: ShadowMode.DISABLED,
         color: new CallbackProperty(() => col(this.hex(id)), false) as any,
         colorBlendMode: ColorBlendMode.MIX,
-        colorBlendAmount: 0.45,
+        colorBlendAmount: 0.12,
         silhouetteColor: new CallbackProperty(() => col(this.hex(id)), false) as any,
         silhouetteSize: new CallbackProperty(() => (state.selected === id ? 2.5 : 1.2), false) as any,
         distanceDisplayCondition: new DistanceDisplayCondition(0, MODEL_FAR),

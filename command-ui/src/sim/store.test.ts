@@ -67,6 +67,15 @@ describe('DroneStore · lịch sử & REPLAY', () => {
     st.setTime(T0 + 8_500);
     expect(st.scanSamples(4_000).length).toBe(5 * 3 * 3);
   });
+
+  it('series trả đúng mẫu telemetry 5 giây và dùng khung replay đang xem', () => {
+    const st = new DroneStore(noop); const fleet = feed(st, 12, 1000);
+    st.setTime(T0 + 10_500);
+    const series = st.series('D01', 'batteryPct', 10_000, 5000);
+    expect(series.length).toBe(3);
+    expect(series[0].v).toBe(fleet[0].d.batteryPct);
+    expect(series.at(-1)!.t).toBe(T0 + 10_500);
+  });
 });
 
 describe('DroneStore · lệnh', () => {

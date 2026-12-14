@@ -6,7 +6,7 @@
  */
 import { bus } from '../core';
 
-export type LayerId = 'ua' | 'oblasts' | 'cities' | 'zones' | 'domes' | 'coverage' | 'trails' | 'links' | 'footprints' | 'commands';
+export type LayerId = 'ua' | 'oblasts' | 'cities' | 'zones' | 'domes' | 'coverage' | 'trails' | 'links' | 'footprints' | 'conflicts' | 'weather';
 export type BaseMode = 'auto' | 'dark' | 'imagery' | 'night';
 
 export interface LayerDef { id: LayerId; name: string; group: string; color: string; on: boolean; opacity: number; hint?: string }
@@ -15,13 +15,14 @@ export const LAYER_DEFS: LayerDef[] = [
   { id: 'ua', name: 'Ranh giới Ukraine', group: 'ĐỊA LÝ', color: '#8fb2c8', on: true, opacity: 1 },
   { id: 'oblasts', name: 'Ranh giới tỉnh (oblast)', group: 'ĐỊA LÝ', color: '#7f97a8', on: true, opacity: 0.8 },
   { id: 'cities', name: 'Thành phố', group: 'ĐỊA LÝ', color: '#e8f6ff', on: true, opacity: 1 },
-  { id: 'zones', name: 'Khu vực giám sát', group: 'GIÁM SÁT', color: '#5fd4ff', on: true, opacity: 1 },
-  { id: 'domes', name: 'Vòm phạm vi sóng', group: 'GIÁM SÁT', color: '#5fd4ff', on: true, opacity: 0.8, hint: 'Bán kính liên lạc của từng căn cứ' },
-  { id: 'coverage', name: 'Độ phủ cảm biến (15 phút)', group: 'GIÁM SÁT', color: '#3ee58f', on: false, opacity: 0.8, hint: 'Xanh = đã quét, đỏ = chỗ trống' },
+  { id: 'zones', name: 'Khu vực giám sát', group: 'GIÁM SÁT', color: '#ff6a1f', on: true, opacity: 1 },
+  { id: 'domes', name: 'Vòm phạm vi sóng', group: 'GIÁM SÁT', color: '#5fe0c0', on: true, opacity: 0.8, hint: 'Bán kính liên lạc của từng căn cứ' },
+  { id: 'coverage', name: 'Độ phủ cảm biến (15 phút)', group: 'GIÁM SÁT', color: '#8bd450', on: false, opacity: 0.8, hint: 'Xanh = đã quét, đỏ = chỗ trống' },
+  { id: 'weather', name: 'Thời tiết / gió', group: 'GIÁM SÁT', color: '#ff6a1f', on: true, opacity: 1 },
   { id: 'trails', name: 'Vệt bay', group: 'DRONE', color: '#3ee58f', on: true, opacity: 1 },
   { id: 'links', name: 'Đường truyền', group: 'DRONE', color: '#ffffff', on: true, opacity: 1, hint: 'Drone đang chọn / khu vực đang lọc' },
   { id: 'footprints', name: 'Vùng quét', group: 'DRONE', color: '#3ee58f', on: true, opacity: 1 },
-  { id: 'commands', name: 'Lệnh / đích bay', group: 'DRONE', color: '#c084fc', on: true, opacity: 1, hint: 'Đích bay tới / giữ vị trí, vòng đánh dấu nhóm' },
+  { id: 'conflicts', name: 'Xung đột bay', group: 'DRONE', color: '#ff4b4b', on: true, opacity: 1, hint: 'Nối hai drone quá gần nhau' },
 ];
 
 export const BASE_LABEL: Record<BaseMode, string> = {

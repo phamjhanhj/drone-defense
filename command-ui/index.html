@@ -7,13 +7,13 @@
     <!-- CSS màn hình loading đặt inline: hiện ngay, trước khi bundle (Cesium ~4 MB) tải xong -->
     <style>
       html, body { margin: 0; background: #000; }
-      #load { position: fixed; inset: 0; z-index: 100; background: #03070b; display: flex; flex-direction: column; align-items: center; justify-content: center;
-        font: 600 12px ui-monospace, 'JetBrains Mono', monospace; letter-spacing: .3em; color: #5fd4ff; transition: opacity .7s; }
-      #load b { font: 700 54px 'Rajdhani', sans-serif; letter-spacing: .45em; padding-left: .45em; color: #e8f6ff; text-shadow: 0 0 30px rgba(95,212,255,.35); }
-      #load small { font-size: 11px; letter-spacing: .6em; padding-left: .6em; color: #6f8796; margin: 6px 0 26px; }
+      #load { position: fixed; inset: 0; z-index: 100; background: #0b0c0e; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        font: 600 12px ui-monospace, 'JetBrains Mono', monospace; letter-spacing: .3em; color: #ff6a1f; transition: opacity .7s; }
+      #load b { font: 700 54px 'Inter', sans-serif; letter-spacing: .3em; padding-left: .3em; color: #f2f2f0; text-shadow: 0 0 30px rgba(255,106,31,.3); }
+      #load small { font-size: 11px; letter-spacing: .6em; padding-left: .6em; color: #8a8d92; margin: 6px 0 26px; }
       #load #load-msg { padding-left: .3em; min-height: 1.4em; }
-      #load .load-bar { width: 360px; height: 3px; background: #10202b; margin-top: 14px; overflow: hidden; }
-      #load .load-bar i { display: block; height: 100%; width: 0; background: #5fd4ff; box-shadow: 0 0 10px #5fd4ff; transition: width .3s; }
+      #load .load-bar { width: 360px; height: 3px; background: #24262a; margin-top: 14px; overflow: hidden; }
+      #load .load-bar i { display: block; height: 100%; width: 0; background: #ff6a1f; box-shadow: 0 0 10px #ff6a1f; transition: width .3s; }
       #load.done { opacity: 0; pointer-events: none; }
       #load.fail #load-msg { color: #ff4b4b; }
     </style>
@@ -28,12 +28,13 @@
     <div id="cz"></div>
     <div id="hud">
       <div id="topbar"></div>
+      <aside id="left"></aside>
       <div id="layers"></div>
       <aside id="panel"></aside>
       <div id="timeline"></div>
+      <div id="callouts"></div>
     </div>
     <div id="vig"></div>
-    <div id="scan"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

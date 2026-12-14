@@ -14,10 +14,8 @@ import { layers, type LayerId } from './layerState';
 
 interface Oblast { name: string; iso: string; label: [number, number]; lines: [number, number][][] }
 
-export const CITIES: [string, number, number][] = [
-  ['KYIV', 30.52, 50.45], ['KHARKIV', 36.23, 49.99], ['DNIPRO', 35.05, 48.46], ['ODESA', 30.73, 46.48], ['LVIV', 24.03, 49.84],
-  ['ZAPORIZHZHIA', 35.14, 47.84], ['MYKOLAIV', 31.99, 46.97], ['CHERNIHIV', 31.29, 51.49], ['SUMY', 34.8, 50.91], ['VINNYTSIA', 28.47, 49.23],
-];
+import { CITIES } from '../data/cities';
+export { CITIES };
 
 const shortName = (n: string) => n.replace(/ Oblast$/, '').replace('Autonomous Republic of Crimea', 'Crimea')
   .replace('Odessa', 'Odesa').replace('Zaporizhia', 'Zaporizhzhia').toUpperCase();

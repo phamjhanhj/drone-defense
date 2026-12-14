@@ -60,7 +60,7 @@ export class ZoneLayer {
     sync();
 
     // Tầm địa cầu: một nhãn tổng cho cả vùng thay vì 6 nhãn khu vực chồng lên nhau.
-    const CY = Color.fromCssColorString('#5fd4ff');
+    const CY = Color.fromCssColorString('#ff6a1f');
     this.ds.entities.add({
       position: Cartesian3.fromDegrees(31.2, 49.2, 5_000),
       label: {

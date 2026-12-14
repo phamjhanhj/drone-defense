@@ -5,7 +5,7 @@
 import { onGround, type Drone } from './types';
 import { zoneById } from './zones';
 
-export type CommandKind = 'rtb' | 'hold' | 'resume' | 'goto' | 'alt' | 'reassign' | 'launch' | 'land';
+export type CommandKind = 'rtb' | 'hold' | 'resume' | 'goto' | 'mission' | 'alt' | 'reassign' | 'launch' | 'land';
 
 export interface Command {
   kind: CommandKind;
@@ -13,7 +13,13 @@ export interface Command {
   lon?: number;
   altM?: number;
   zoneId?: string;
+  wps?: ({ lat: number; lon: number; altM: number })[];
+  loop?: boolean;
+  missionName?: string;
+  startWp?: number;
 }
+
+export interface CommandEnv { windMs?: number }
 
 export interface CmdResult {
   ok: boolean;
@@ -33,6 +39,7 @@ export const CMD_LABEL: Record<CommandKind, string> = {
   hold: 'GIỮ VỊ TRÍ',
   resume: 'TIẾP TỤC TUẦN TRA',
   goto: 'BAY TỚI ĐIỂM',
+  mission: 'NHIỆM VỤ',
   alt: 'ĐỔI ĐỘ CAO',
   reassign: 'CHUYỂN KHU VỰC',
   launch: 'CẤT CÁNH',
@@ -48,6 +55,8 @@ export const ALT_LIMITS: Record<string, [number, number]> = {
 export function altLimits(type: string): [number, number] {
   return ALT_LIMITS[type] ?? [30, 6000];
 }
+export const WIND_LIMITS: Record<string, number> = { 'Quadcopter X8': 12, 'VTOL Fixed-wing': 18, 'Fixed-wing MALE': 25 };
+export const windLimit = (type: string) => WIND_LIMITS[type] ?? 18;
 
 /** Mô tả ngắn một lệnh (cho log). */
 export function cmdText(c: Command): string {
@@ -55,11 +64,12 @@ export function cmdText(c: Command): string {
   if (c.kind === 'alt' && c.altM !== undefined) return `${base} → ${Math.round(c.altM)} m`;
   if (c.kind === 'reassign' && c.zoneId) return `${base} → ${c.zoneId}`;
   if (c.kind === 'goto' && c.lat !== undefined && c.lon !== undefined) return `${base} ${c.lat.toFixed(3)}, ${c.lon.toFixed(3)}`;
+  if (c.kind === 'mission') return `${base} → ${c.missionName ?? 'không tên'}`;
   return base;
 }
 
 /** Lý do từ chối lệnh (tiếng Việt) hoặc null nếu hợp lệ. */
-export function validate(d: Drone, c: Command): string | null {
+export function validate(d: Drone, c: Command, env: CommandEnv = {}): string | null {
   const ground = onGround(d);
   const forcedRtb = !ground && d.batteryPct < RTB_PCT;
   switch (c.kind) {
@@ -77,6 +87,14 @@ export function validate(d: Drone, c: Command): string | null {
       if (c.kind === 'resume' && d.mode === 'patrol') return 'Đang tuần tra';
       if (c.kind === 'goto' && (c.lat === undefined || c.lon === undefined)) return 'Thiếu toạ độ đích';
       return null;
+    case 'mission': {
+      if (d.mode === 'land' || d.status === 'landed') return 'Drone đang hạ cánh hoặc ở thực địa';
+      if (onGround(d) && env.windMs !== undefined && env.windMs > windLimit(d.type)) return `Gió ${env.windMs.toFixed(1)} m/s vượt giới hạn ${windLimit(d.type)}`;
+      if (!c.wps?.length) return 'Nhiệm vụ cần ít nhất một waypoint';
+      const [lo, hi] = altLimits(d.type);
+      if (c.wps.some((w) => !Number.isFinite(w.lat) || !Number.isFinite(w.lon) || w.altM < lo || w.altM > hi)) return `Waypoint ngoài giới hạn độ cao ${lo}–${hi} m`;
+      return null;
+    }
     case 'alt': {
       if (c.altM === undefined || !Number.isFinite(c.altM)) return 'Thiếu độ cao';
       const [lo, hi] = altLimits(d.type);
@@ -93,6 +111,7 @@ export function validate(d: Drone, c: Command): string | null {
     case 'launch':
       if (!ground) return 'Đang bay';
       if (d.batteryPct < LAUNCH_PCT) return `Pin dưới ${LAUNCH_PCT}%`;
+      if (env.windMs !== undefined && env.windMs > windLimit(d.type)) return `Gió ${env.windMs.toFixed(1)} m/s vượt giới hạn ${windLimit(d.type)}`;
       return null;
     case 'land':
       if (ground) return 'Đang ở mặt đất';
