@@ -33,6 +33,7 @@ import { DroneSim } from './sim/droneSim';
 import { DroneStore, type CmdEntry } from './sim/store';
 import { windAt } from './sim/weather';
 import { mountAlertPanel } from './ui/alertPanel';
+import { mountBorderWatch } from './ui/borderWatch';
 import { newDrawerRoot } from './ui/drawer';
 import { mountLayerPanel } from './ui/layerPanel';
 import { loader } from './ui/loader';
@@ -192,6 +193,7 @@ export async function boot() {
   mountCallouts(byId('callouts'), viewer, store, { coverPct });
   mountAlertPanel(newDrawerRoot(), top.alertTile, store);
   mountTimeline(byId('timeline'), store);
+  mountBorderWatch();
 
   const flyToDrone = wireCamera(viewer, store, drones);
   wireMapInput(viewer, drones);

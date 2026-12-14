@@ -42,7 +42,17 @@ export function mountDroneCard(root: HTMLElement, store: DroneStore) {
   zoom.onclick = () => { if (state.selected) bus.emit('zoom', state.selected); };
   actions.append(follow, zoom);
 
-  root.append(head, zone, wind, bat, alerts, actions);
+  // Hàng riêng: cột phải chỉ 330px, ba nút chung một hàng sẽ quá chật.
+  const liveRow = el('div', 'actions live');
+  const live = el('button', 'btn live', '▶ XEM TRỰC TIẾP');
+  live.title = 'Mở BORDER WATCH cho UAV đang chọn';
+  live.onclick = () => { if (state.selected) bus.emit('liveview', state.selected); };
+  // Làm ấm shell trên hover/focus để nút bấm gần như tức thì.
+  live.onpointerenter = () => bus.emit('liveview:warm');
+  live.onfocus = () => bus.emit('liveview:warm');
+  liveRow.append(live);
+
+  root.append(head, zone, wind, bat, alerts, actions, liveRow);
 
   const render = () => {
     const d = state.selected ? store.get(state.selected) : undefined;

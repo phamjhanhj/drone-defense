@@ -33,7 +33,7 @@ Query:
 
 - **Thanh trên cùng:** MISSION / AIRCRAFT / STATUS / PHASE / LINK / số UAV đang bay / MISSION TIME theo UAV đang chọn (hoặc toàn đội), cảnh báo (bấm để tới drone có cảnh báo), giờ UTC; nút **UA** = toàn cảnh Ukraine, ◍ = toàn địa cầu, **LỚP** = bảng lớp.
 - **Cột trái:** FLEET LIST (lọc theo khu vực và trạng thái), LIVE TELEMETRY (tốc độ, độ cao, pin, RSSI kèm đường nhỏ), POWER.
-- **Cột phải:** MISSION STATUS (vòng tiến độ), FLIGHT MODE, LAUNCH & RETRIEVAL (la bàn, gió), NAVIGATION, thẻ UAV (FOLLOW / ZOOM, cảnh báo). Chưa chọn UAV thì hiện danh sách khu vực giám sát + độ phủ.
+- **Cột phải:** MISSION STATUS (vòng tiến độ), FLIGHT MODE, LAUNCH & RETRIEVAL (la bàn, gió), NAVIGATION, thẻ UAV (FOLLOW / ZOOM, **XEM TRỰC TIẾP**, cảnh báo). Chưa chọn UAV thì hiện danh sách khu vực giám sát + độ phủ.
 - **Bản đồ:** click drone = chọn và camera tự bám gần (chase); double-click = bám; click khu vực = bay tới + lọc danh sách; `Esc` bỏ chọn.
   Với UAV đang chọn: model 3D, chùm nón quét + đĩa quét, dải đã quét theo vệt bay, đường bay LAUNCH → WP → RTB nét đứt kèm nhãn (`layers/missionLayer.ts`), thẻ callout nổi (UAV / khu vực / LAUNCH SITE / WEATHER MONITORING, `ui/mapCallouts.ts`).
 - **Đường truyền** căn cứ → drone (nét đứt, màu theo chất lượng link) hiện cho drone đang chọn hoặc mọi drone của khu vực đang lọc.
@@ -57,7 +57,27 @@ Lệnh điều khiển (RTB, giữ vị trí, bay tới điểm…) hiện **kh�
 | `src/sim/` | giả lập (`droneSim.ts`), store + nội suy (`store.ts`), cảm biến, xung đột, thời tiết, trung tâm cảnh báo, test |
 | `src/layers/` | lớp Cesium: drone, nhiệm vụ, khu vực, vòm sóng, độ phủ, xung đột, thời tiết, địa lý; `layerState.ts` (bật/tắt, localStorage), `fx.ts` |
 | `src/coverage/` | tính độ phủ (`compute.ts`, `worker.ts`) + test |
-| `src/ui/` | top bar, cột trái/phải (`dronePanel.ts`, `droneList.ts`, `telemetryPanel.ts`, `missionWidgets.ts`, `droneCard.ts`), callout, timeline, bảng lớp / cảnh báo, loading |
+| `src/ui/` | top bar, cột trái/phải (`dronePanel.ts`, `droneList.ts`, `telemetryPanel.ts`, `missionWidgets.ts`, `droneCard.ts`), `borderWatch.ts` (overlay iframe), callout, timeline, bảng lớp / cảnh báo, loading |
+
+## Xem trực tiếp Border Watch
+
+Chọn một UAV → nút **▶ XEM TRỰC TIẾP** ở thẻ UAV (cột phải) mở BORDER WATCH trong overlay toàn màn hình.
+Hover/focus nút = tải trước "vỏ" (`index.html?beat=INGRESS` + `manifest.json`, ~1.1 MB); khi bấm hiện loading ngắn rồi gắn iframe.
+`beat=INGRESS` bỏ màn START MISSION để vào thẳng cảnh bay (bỏ query trong `ui/borderWatch.ts` nếu muốn giữ màn chờ).
+Bản thân game tự nạp model/texture/HDRI (`assets/`, ~44 MB) với thanh `LOADING ASSETS` riêng trước khi chạy —
+không fetch lại asset ở host. Đóng bằng nút **✕ ĐÓNG** (hoặc `Esc` khi focus không nằm trong iframe; trong game `Esc` là pause).
+Âm thanh trong game chỉ bật sau lần click/phím đầu tiên trong iframe (chính sách autoplay của trình duyệt).
+
+`vite.config.ts` dùng `vite-plugin-static-copy` để phục vụ nguyên `../saltline-reverse/border-watch/dist` tại
+`<base>border-watch/` ở cả `dev` và `build` (cùng URL, không cần copy thủ công vào `public/`). Vì `dist/` được gitignore,
+cần dựng trước khi chạy app lần đầu hoặc sau khi sửa game:
+
+```bash
+npm run bw:build   # bundle index.html (cần three ở ../fresh-map/node_modules)
+# nếu chưa có dist/assets/: (cd ../saltline-reverse/border-watch && node tools/prep-assets.mjs && node tools/fetch-polyhaven.mjs)
+```
+
+Nếu thiếu bản dựng, overlay báo "CHƯA CÓ BẢN BORDER WATCH" thay vì hiện trang lỗi.
 
 ## Nối nguồn dữ liệu thật
 

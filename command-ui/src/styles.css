@@ -122,6 +122,25 @@ input, select { font: inherit; color: inherit; }
 .btn:hover { background: rgba(255,106,31,.16); }
 .btn.on { background: var(--cy); color: #021018; }
 .btn.sm { flex: 0 0 auto; padding: 4px 8px; font-size: 9.5px; }
+.actions.live { margin-top: 6px; }
+.btn.live { --c: var(--amber); color: var(--c); border-color: rgba(255,181,71,.5); background: rgba(255,181,71,.08); letter-spacing: .06em; white-space: nowrap; }
+.btn.live:hover { background: rgba(255,181,71,.18); border-color: var(--c); }
+
+/* ---------- luồng trực tiếp BORDER WATCH (iframe toàn màn) ---------- */
+.bw-live { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #050706; pointer-events: auto; }
+.bw-live-bar { flex: 0 0 auto; height: 44px; display: flex; align-items: center; gap: 14px; padding: 0 16px; background: var(--panel-bg-2); border-bottom: 1px solid var(--panel-bd); }
+.bw-live-brand { font: 700 12px var(--head); letter-spacing: .14em; color: var(--accent); }
+.bw-live-id { font: 700 12px var(--mono); letter-spacing: .1em; color: var(--title); }
+.bw-live-hint { font: 600 10px var(--mono); letter-spacing: .14em; color: var(--muted); }
+.bw-live-close { margin-left: auto; padding: 5px 11px; font: 700 11px var(--mono); letter-spacing: .1em; color: var(--label); border: 1px solid var(--panel-bd); border-radius: 6px; }
+.bw-live-close:hover { color: var(--accent); border-color: var(--accent); }
+.bw-live-stage { flex: 1 1 auto; min-height: 0; position: relative; }
+.bw-live-frame { display: block; width: 100%; height: 100%; border: 0; background: #050706; }
+.bw-live-boot { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #050706; }
+.bw-live-boot b { font: 700 12px var(--mono); letter-spacing: .18em; color: var(--accent); }
+.bw-live-boot small { font: 500 10px var(--mono); letter-spacing: .1em; color: var(--muted); }
+.bw-live-spin { width: 26px; height: 26px; border: 2px solid rgba(255,106,31,.2); border-top-color: var(--accent); border-radius: 50%; animation: bw-spin .8s linear infinite; }
+@keyframes bw-spin { to { transform: rotate(360deg); } }
 
 /* khu vực */
 .zones { display: flex; flex-direction: column; gap: 4px; }
