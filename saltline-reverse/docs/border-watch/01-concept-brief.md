@@ -33,7 +33,7 @@ Một ca trực bình thường của drone trinh sát biên giới bị phá v�
 | IR | Palette **white-hot** (đen = lạnh, trắng = nóng), tùy chọn black-hot / ironbow |
 | LIDAR | Point cloud xanh lục/cyan trên nền tối, đường quét quạt |
 | 3D scan | Wireframe/mesh dựng dần theo từng mảnh, kiểu photogrammetry |
-| HUD | Font monospace, màu xanh lục/hổ phách đơn sắc, symbology tối giản |
+| HUD | Font JetBrains Mono/Inter, palette đồng bộ `command-ui`: chữ trung tính, nhấn cam, hổ phách/xanh/đỏ cho trạng thái; panel kính bo góc |
 | Âm thanh | Tiếng rotor đều, gió, beep UI ngắn, tick đếm ngược, báo động trạm, nhạc ambient drone tension; không thoại |
 
 ## Kịch bản lõi (tóm tắt — chi tiết ở `03-narrative.md`)
